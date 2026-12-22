@@ -150,7 +150,7 @@ fn resolve(tz: &TimeZone, text: &str) -> Timestamp {
     let local: DateTime = text.parse().unwrap_or_else(|e| {
         panic!("{text:?} is not a local date and time like \"2026-10-21 13:00\": {e}")
     });
-    tz.to_ambiguous_zoned(local)
+    tz.to_ambiguous_zoned_datetime(local)
         .unambiguous()
         .unwrap_or_else(|e| {
             panic!(
@@ -197,7 +197,7 @@ fn solar_date(coordinates: Coordinates, at: Timestamp) -> Date {
     let offset = (coordinates.lon() * 240.0).round() as i64;
     Timestamp::from_second(at.as_second() + offset)
         .unwrap()
-        .to_zoned(TimeZone::UTC)
+        .to_zoned_datetime(TimeZone::UTC)
         .date()
 }
 
@@ -265,7 +265,7 @@ fn span(tz: &TimeZone, start: Timestamp, stop: Timestamp) -> String {
 /// offset and whether it is summer time, because a run of shows can straddle the clock change
 /// and the log is where that has to be legible.
 fn stamp(tz: &TimeZone, at: Timestamp) -> String {
-    let local = at.to_zoned(tz.clone());
+    let local = at.to_zoned_datetime(tz.clone());
     let season = if tz.to_offset_info(at).dst().is_dst() {
         "summer time"
     } else {

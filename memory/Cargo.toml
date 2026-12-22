@@ -1,7 +1,7 @@
 [package]
 edition      = "2024"
 name         = "memory"
-rust-version = "1.99"
+rust-version = "1.100"
 version      = "0.1.0"
 
 [build-dependencies]
@@ -11,8 +11,8 @@ cortex-build = { path = "../cortex-build" }
 # packets and the health words, shared with any firmware. chrono to write `last_seen`. libc for
 # statvfs, which std has no call for.
 [dependencies]
-chrono      = { version = "0.4.45", default-features = false, features = ["alloc"] }
+chrono      = { version = "0.4.46", default-features = false, features = ["alloc"] }
 cortex      = { path = "../cortex" }
-libc        = "0.2.191"
+libc        = "0.2.192"
 signal-hook = "0.4.6"
 stem        = { path = "../stem" }
