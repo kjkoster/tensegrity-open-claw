@@ -1,0 +1,15 @@
+[package]
+edition      = "2024"
+name         = "cerebellum"
+rust-version = "1.100"
+version      = "0.1.0"
+
+# The patch is generated from clockwork.qxw and the fixture definitions; see build.rs.
+[build-dependencies]
+roxmltree = "0.21.3"
+
+[dependencies]
+# The DMX widget's driver, from the local copy until it is published; see TODO.md.
+dmx-piggy = { path = "../dmx-piggy" }
+# The USB host stack the widget's transport runs on, on macOS as on Linux.
+nusb      = "0.2.9"

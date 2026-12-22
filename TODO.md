@@ -13,7 +13,7 @@ concerned it.
 
 | Build | Adds | Done when |
 |---|---|---|
-| 3 | This program: the patch, the widget, the internal microphone, loudness to the dimmers, one fixed look | A clap near the Mac flashes all four heads |
+| 3 | The internal microphone, and loudness to the dimmers | A clap near the Mac flashes all four heads |
 | 4 | Spotify through the Focusrite; no code | A track plays through the speakers and the brightness follows it |
 | 5 | The wash, following the music | The room has a glow that breathes with the music |
 | 6 | The dance show | It runs an hour unattended without looking stuck |
@@ -30,12 +30,15 @@ concerned it.
 
 To settle when the build that needs them comes up.
 
-- **Build 3, before any code:** the repository layout. The show program is a different
-  binary from the cabinet's brain, on a different machine and OS, so where it lives and what
-  it shares with the existing crates is decided first.
-- **Build 3:** how the piggy's Rust code, which is outside this repository, comes into the
-  program, and whether code to read the workspace and definitions and generate the fixture
-  structs exists or is new work.
+- **Build 3:** `cerebellum` uses neither `cortex` nor `cortex-build`. Its own small build
+  script reads `clockwork.qxw` and the definitions and generates the code it needs.
+- **Build 3:** the piggy comes in as the `dmx-piggy` crate by path, from the local copy in
+  `dmx-piggy/`, which git ignores, so a fresh clone does not build. Upstream what changes, clean
+  the repository up and publish the crate to crates.io, then depend on the published version.
+  While at it, think about trying RDM: the heads may support it.
+- **Build 3, commissioning:** the `sacn-relay` LaunchAgent on `riverrain`, which lends the
+  widget to QLC+, holds it exclusively, so `cerebellum` cannot open it while the agent runs.
+  Unloaded for the party: `launchctl bootout gui/$(id -u)/org.kjkoster.dmx-piggy.sacn-relay`.
 - **Build 3, commissioning:** only two of the four heads are here and set up. The other two,
   when they arrive: address and mode checked against the workspace, `Soud` `oFF`, `bLnd`
   hold, `rPAN` and `rTiL` `no`.

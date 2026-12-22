@@ -92,18 +92,24 @@ digraph clockwork {
         </table>>];
     }
 
-    subgraph cluster_mac {
-        label=<<b>mac</b><br align="left"/>en0 dhcp wifi<br align="left"/>utun 10.8.0.4 wireguard<br align="left"/>>;
+    subgraph cluster_riverrain {
+        label=<<b>riverrain</b><br align="left"/>en0 dhcp wifi<br align="left"/>utun 10.8.0.4 wireguard<br align="left"/>>;
         labelloc="b";
         labeljust="l";
 
         node [shape=plain];
 
-        mac_qlc [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+        riverrain_qlc [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
             <tr><td port="title"><b>QLC+</b></td></tr>
         </table>>];
-        mac_mqttanalyzer [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+        riverrain_mqttanalyzer [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
             <tr><td port="title"><b>MQTTAnalyzer</b></td></tr>
+        </table>>];
+        riverrain_cerebellum [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+            <tr><td port="title"><b>cerebellum</b></td></tr>
+        </table>>];
+        riverrain_spotify [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+            <tr><td port="title"><b>Spotify</b></td></tr>
         </table>>];
     }
 
@@ -130,7 +136,7 @@ digraph clockwork {
 
     subgraph sacn {
         edge [color="#2ca02c", fontcolor="#2ca02c", penwidth=2.5];
-        mac_qlc:title        -> chaos_pi_brain:sacn [xlabel="sACN, unicast over WireGuard"];
+        riverrain_qlc:title  -> chaos_pi_brain:sacn [xlabel="sACN, unicast over WireGuard"];
     }
 
     subgraph osc {
@@ -143,7 +149,7 @@ digraph clockwork {
         edge [color="#ff7f0e", fontcolor="#ff7f0e", penwidth=1.5];
         chaos_pi_stem:title      -> chaos_pi_mosquitto:mqtt [xlabel="MQTT"];
         chaos_pi_memory:title    -> chaos_pi_mosquitto:mqtt [xlabel="MQTT, the OSC it receives"];
-        mac_mqttanalyzer:title   -> chaos_pi_mosquitto:mqtt [xlabel="MQTT, subscribed, tunnelled over SSH", dir=back];
+        riverrain_mqttanalyzer:title -> chaos_pi_mosquitto:mqtt [xlabel="MQTT, subscribed, tunnelled over SSH", dir=back];
     }
 
     subgraph influx {

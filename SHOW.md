@@ -53,8 +53,8 @@ path of the music.
 | USB | The Mac has USB-C only, so the Focusrite, the DMX widget and the gamepad receiver go through a hub with USB-A ports *(default)* |
 | Lid | Closed during the party; the Mac is set never to sleep |
 
-This rig has no cabinet, no Raspberry Pi, no emergency stop, no arming step, no network
-output and no telemetry. The show runs from the moment the program starts.
+This rig has no cabinet, no Raspberry Pi, no emergency stop, no arming step, no sACN or
+DMX in, no network output and no telemetry to Memory. The show runs from the moment the program starts.
 
 ### DMX out
 
@@ -248,8 +248,9 @@ rehearsal.
 - **A fault that waiting cannot fix stops the program at once**, at startup where possible,
   with a message naming the cause.
 - **A layer not yet built is absent, not stubbed.**
-- **This is its own rig**, with its own crate and its own workspace *(suggested names:
-  `party/`, `party.qxw`)*. The existing sculpture rig and its workspace are not changed.
+- **This is its own rig**, `cerebellum`, a crate beside the brain in this repository. Its
+  patch is `clockwork.qxw`, the workspace the brain reads too. The existing sculpture rig is
+  not changed.
 
 Earlier work in the repository that can be reused, each on a git tag: sound capture and
 loudness features on `last-version-with-ear` (written for Linux's ALSA, so the capture
