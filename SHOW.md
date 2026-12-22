@@ -17,10 +17,11 @@ picked to keep moving and may change; everything else is decided.
 ## The show in one paragraph
 
 Guests pick the music from their phones through a Spotify Jam. Four moving heads and one wash
-light follow it: brightness always tracks the music, a dance show runs when it is loud and a
-calm show when it is quiet. A cheap wireless gamepad lets the children take over the show
-type, the colour, the gobo and where the heads point, and black out the room; a short while
-after they put it down the automatic shows return. At midnight one fixed moment plays, whatever anyone is pressing.
+light follow it: brightness always tracks the music, and the show moves to its tempo and
+takes on its mood, calm, groove or dance. A cheap wireless gamepad lets the children take
+over the colour, the gobo and where the heads point, and black out the room; a short while
+after they put it down the automatic show returns. At midnight one fixed moment plays,
+whatever anyone is pressing.
 
 ## The system
 
@@ -81,11 +82,13 @@ Numbered 1 to 4, left to right as the audience sees them.
 - **Strobe:** always shutter open. The show has no strobe.
 - **Automatic mode and reset:** always in the ranges that do nothing.
 - **Light strips:** off *(default)*.
-- **Colours used:** the eight solid ones *(default)*.
-- **Gobos used:** open and the eight still ones *(default)*.
+- **Colours used:** by the automatic show, the eight solid ones; by the children, every one
+  the wheel has, the split ones too.
+- **Gobos used:** by the automatic show, open and the eight still ones; by the children, the
+  shaking ones too.
 - **Pan and tilt:** the real travel is not measured, so movement stays well inside the
   nominal travel.
-- **Noise:** the motors are loud, so the calm show barely moves them.
+- **Noise:** the motors are loud, so the calm mood barely moves them.
 
 **Settings on each head's own display** are as `OWNED-DEVICES.md` gives them, with the
 address and mode matching the patch.
@@ -112,13 +115,30 @@ when the program starts:
 | The Mac's internal microphone | From the first build | The room: speakers and voices alike |
 | The virtual audio device | The last build | Exactly what Spotify plays |
 
-Either way the ear hands the show the same three things:
+Either way the ear hands the show the same things:
 
 - **Loudness now:** one value per frame, fast enough that a beat shows.
 - **Loudness lately:** a slow average over several seconds.
+- **Music or silence:** the ear's call, with hysteresis, so a quiet bridge is not silence.
+- **Onsets:** a counter of the hits it hears, and how dense they have been lately.
+- **Tempo:** beats per minute, how sure the ear is of it, and where in the beat it is now.
+- **Tone:** how bright the sound has been lately: its high frequencies against its low.
 - **When** they were measured.
 
-The show knows nothing else about the music: no tempo, no track name, no Spotify data.
+**Tempo** comes from the onsets: the ear keeps their strength over the last several seconds
+and looks for the period at which that pattern best repeats itself, within the range dance
+music lives in, folding half and double tempo into it. How sharply one period stands out is
+how sure it is. The beat's position is kept by lining that period up with the onsets as
+they come, so it runs on through a beat that is not played. Through silence the last tempo
+is kept but marked unsure; a new track starts from scratch.
+
+**Tone** comes from the ear splitting the sound into a low and a high band and comparing
+their loudness, slowly. What it reads depends on the microphone and the room as much as on
+the music, so the show takes it as dark or bright against its own average over the last few
+minutes, not against a fixed value.
+
+The show knows nothing else about the music: no track name, no key, no Spotify data. Happy
+or sad, major or minor, is beyond the ear; mood is read from what it can hear.
 
 ## The gamepad
 
@@ -151,7 +171,6 @@ thumb, `thumb/`.
 
 | Control | Does |
 |---|---|
-| Start | Steps to the next show type |
 | B, held | Blackout while held |
 | Either stick clicked in, held | Full brightness while held |
 | Left trigger 1 / 2 | Next / previous colour |
@@ -161,7 +180,7 @@ thumb, `thumb/`.
 | X | Switches between all heads alike and mirrored |
 | Y | Switches between all heads alike and opposite |
 | A, held | Each head moves fast and at random while held |
-| Home, Select, right stick | Nothing |
+| Home, Select, Start, right stick | Nothing |
 
 **Active and idle.** The pad is active from the moment any button is pressed or released or
 the left stick changes direction, ignored controls included, and stays active while B or a
@@ -172,21 +191,77 @@ once when the receiver is lost.
 
 Each frame is built in layers; a later layer wins over an earlier one.
 
-### Show type
+### The automatic show
 
-Two types: **dance** and **calm**.
+While the pad is idle, the music runs the show: its tempo sets how fast things move and
+when they change, and its mood sets what they look like.
 
-- **Pad idle:** chosen from loudness lately. Above a threshold, dance; below a lower one,
-  calm; in between, whichever it was. Each choice holds for a minimum time, so a gap between
-  tracks does not flip it. In silence the last type stays.
-- **Pad active:** chosen by Start, which steps through the types. The automatic choice is
-  suspended until the pad goes idle.
+**Mood** is read from two things the ear hears:
 
-**Dance:** the heads run a few movement patterns, slow enough to read, changing every so
-often together with the colour and the gobo. The wash takes the heads' colour.
+- **Drive:** how much the music pushes. Loudness lately, how dense the onsets are, and the
+  tempo, the last only where the ear is sure of it.
+- **Tone:** dark or bright, from the ear's tone.
 
-**Calm:** the heads stand nearly still on a wide, soft look, warm colours, open or gentle
-gobos. The wash carries the room.
+Drive picks one of three moods, **calm**, **groove** and **dance**, with hysteresis and a
+minimum time in each, so a quiet bridge or a gap between tracks does not flip it. In
+silence the mood stays. Tone is not a mood of its own: it shades the colours within one.
+
+**Time is counted in beats.** Beats make bars of four, and bars make phrases of eight
+*(default)*. Everything that changes, changes on a beat, and the larger changes on the
+first beat of a phrase, so the show turns with the music's own sections. Where the ear is
+not sure of the tempo, the show keeps counting at the last sure tempo, or a slow one of its
+own if it never had one, and changes on that instead; nothing waits for a beat that does
+not come.
+
+**A change of mood** takes effect at the next phrase, never in the middle of one.
+
+#### Movement
+
+Movement is figures: a path for each head's spot, the same kind of spot the children steer.
+A figure takes a whole number of bars, so faster music moves the heads faster, and the
+heads come round on the phrase. The three ways the children can move the heads, alike,
+mirrored and opposite, are the show's too.
+
+- **Calm:** the heads drift, each on its own, slowly, a figure taking several phrases. The
+  motors are loud, so calm barely moves them.
+- **Groove:** smooth figures, circles, figures of eight and wide sweeps, one round per
+  phrase or half-phrase, alike or mirrored. A new figure or a new way of moving them
+  together every few phrases.
+- **Dance:** the heads step from spot to spot on the beat, rather than glide, in pairs,
+  mirrored or opposite; a strong onset may add a step of its own. A new pattern every
+  phrase or two.
+
+#### Colour
+
+From the eight solid colours. Each mood has its own set, and tone picks within it: a dark,
+bass-heavy sound the deep colours, a bright one the light colours. Tone, like mood, takes
+effect on a phrase.
+
+- **Calm:** few and near each other, changing seldom, every few phrases: blue and light blue
+  when the sound is dark, pink, orange and white when it is bright.
+- **Groove:** a wider set, changing on the phrase: blue, green, pink and orange when dark,
+  light blue, yellow, green and pink when bright.
+- **Dance:** strong contrasts, changing every phrase, and in pairs when the heads move in
+  pairs, so heads 2 and 4 wear a colour well apart from 1 and 3: red, blue, green and
+  orange when dark, yellow, light blue, pink and white when bright.
+
+The wash takes the heads' colour, or heads 1 and 3's when they are in pairs.
+
+#### Gobo
+
+Open and the eight still gobos only: never a shaking one, never the wheel's own rotation.
+The gobo changes less often than the colour, on the phrase, and never on the same beat as a
+colour change, so the two wheels do not turn at once.
+
+- **Calm:** open, circle and rose: large and soft.
+- **Groove:** petals, star flower and twister.
+- **Dance:** dots, triangles and virus: busy, so the beams break up as they move.
+
+#### Between tracks
+
+When the ear calls silence, the heads go on with what they were doing at the last sure
+tempo, slowing to calm's drift if the silence lasts. When music comes back the ear finds
+its tempo afresh, and the show follows from the next phrase it counts.
 
 ### The children's choices
 
@@ -214,12 +289,12 @@ While the pad is active:
   underneath. On release each head comes back, as fast, to where those have it by then.
 
 When the pad goes idle, the automatic show takes back colour, gobo and movement, from
-wherever the children left the heads. Until the dance and calm shows exist, that movement is
-each head drifting on its own, slowly, towards one random point after another.
+wherever the children left the heads, from the next phrase it counts; until then the heads
+hold what the children left.
 
 ### Brightness
 
-The heads' dimmers and the wash follow loudness now, in every show type and under every
+The heads' dimmers and the wash follow loudness now, in every mood and under every
 choice above. The wash is softer and slower than the heads and never fully dark
 *(default)*. If the ear has gone quiet or stale, brightness holds at a steady low level.
 
@@ -235,7 +310,7 @@ stop; the rig has none.
 At 00:00:00 on 1 January 2027, by the Mac's clock in its local time, and for one minute
 *(default)*: all heads white, open gobo, full brightness, sweeping wide; the wash at full.
 Brightness does not follow the music, and the pad is ignored entirely, B included.
-Afterwards the dance show resumes and the pad works again.
+Afterwards the automatic show resumes and the pad works again.
 
 A test trigger fires the same moment at a time given when the program starts, for
 rehearsal.
@@ -246,7 +321,7 @@ rehearsal.
 |---|---|
 | Pad off, asleep or out of range | Goes idle once nothing has come in for a while; automatic shows |
 | Pad receiver unplugged, or switched to its other identity | Idle at once; reopened under either identity when it returns |
-| Ear's input gone or silent | Steady low brightness; show type stays |
+| Ear's input gone or silent | Steady low brightness; the mood stays, and the show counts on at the last sure tempo |
 | DMX widget unplugged | Logged and retried; the heads hold their last look |
 | Program restarted | Runs at once; no memory of the children's choices |
 | Program stopped | The heads hold their last look; the music plays on |

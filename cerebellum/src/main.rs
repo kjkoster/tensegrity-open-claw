@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 mod dmx_piggy;
 mod latest;
 mod look;
+mod music;
 
 // `patch`, generated from clockwork.qxw and fixtures/ by build.rs. The look uses only part of it.
 #[allow(dead_code)]

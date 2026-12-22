@@ -15,6 +15,24 @@ pub struct Biquad {
 }
 
 impl Biquad {
+    pub fn lowpass(fs: f32, f0: f32, q: f32) -> Self {
+        let w0 = 2.0 * std::f32::consts::PI * f0 / fs;
+        let (sw, cw) = (w0.sin(), w0.cos());
+        let alpha = sw / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        Self {
+            b0: ((1.0 - cw) / 2.0) / a0,
+            b1: (1.0 - cw) / a0,
+            b2: ((1.0 - cw) / 2.0) / a0,
+            a1: (-2.0 * cw) / a0,
+            a2: (1.0 - alpha) / a0,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
+        }
+    }
+
     pub fn highpass(fs: f32, f0: f32, q: f32) -> Self {
         let w0 = 2.0 * std::f32::consts::PI * f0 / fs;
         let (sw, cw) = (w0.sin(), w0.cos());
@@ -129,9 +147,9 @@ impl OnsetDetector {
         }
     }
 
-    /// Whether this block is an onset. Its strength is the envelope's rise relative to
-    /// `reference`, the AGC's level, which never reaches zero.
-    pub fn process(&mut self, env: f32, reference: f32, dt: f32) -> bool {
+    /// This block's onset strength, the envelope's rise relative to `reference`, the AGC's
+    /// level, which never reaches zero; and whether it is an onset.
+    pub fn process(&mut self, env: f32, reference: f32, dt: f32) -> (f32, bool) {
         let strength = ((env - self.prev).max(0.0) / reference).min(4.0);
         self.prev = env;
         let mean = self.mean.process(strength);
@@ -144,7 +162,7 @@ impl OnsetDetector {
         if fired {
             self.since_s = 0.0;
         }
-        fired
+        (strength, fired)
     }
 }
 

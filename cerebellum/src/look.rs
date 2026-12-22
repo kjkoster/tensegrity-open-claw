@@ -1,7 +1,9 @@
-//! The look: every head white, open gobo, until the children choose otherwise: while the pad
-//! is active, left trigger 1 and 2 step forwards and back through the colour wheel's colours,
-//! and right trigger 1 and 2 through the gobo wheel's gobos, open among them. When it goes
-//! inactive, white and open return. Its brightness is the room's loudness as the ear
+//! The look. While the pad is idle, the music runs it: movement, colour and gobo are what
+//! `music` asks for. While the pad is active, the children run it, from white and open: left
+//! trigger 1 and 2 step forwards and back through the colour wheel's colours, and right
+//! trigger 1 and 2 through the gobo wheel's gobos, open among them. When the pad goes idle,
+//! the heads hold what the children left until the music's next phrase, and the music takes
+//! them from there. Its brightness is the room's loudness as the ear
 //! hears it, so a clap flashes it; with nothing fresh from the ear, a steady low level. While
 //! the children use the pad, B held blacks it out, and either stick clicked in and held puts it
 //! at full.
@@ -10,8 +12,7 @@
 //! for them all, and from there its left stick and its 4-way stick move the spot, each at its
 //! own speed: sideways and up and down on the surface the heads face, not in pan and tilt.
 //! They stay where they are when let go. X switches between all heads doing the same and
-//! heads 2 and 4 mirroring 1 and 3, and Y to them doing the opposite; see `Control`. Otherwise each head drifts on its own,
-//! slowly, towards one random aim after another, starting from wherever the sticks left it.
+//! heads 2 and 4 mirroring 1 and 3, and Y to them doing the opposite; see `Control`.
 //! B and the stick clicks only override brightness: everything else runs on under them. A held
 //! overrides movement the same way: each head goes fast along a random path of its own while
 //! the control runs on underneath, and once A is let go each comes back, as fast, to where the
@@ -25,6 +26,7 @@ use crate::patch::uking_zq02015::{
     self as head, PATCHED as HEADS, automatic_mode, color, dimmer, gobo, light_strips, reset,
     strobe,
 };
+use crate::music::{Movement, Music, pairs};
 use crate::patch::{Capability, Channel, SLOTS};
 use ear::AudioFeatures;
 use std::f64::consts::FRAC_PI_2;
@@ -61,8 +63,8 @@ struct Aim {
 /// How the pad controls the heads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Control {
-    /// The pad is not in use: each head drifts on its own.
-    Drifting,
+    /// The pad is not in use: the music runs the heads, from the phrase after it was put down.
+    Automatic,
     /// The pad is in use, and every head does the same. Where becoming active leads.
     Synchronous,
     /// The pad is in use; heads 1 and 3 do the same, and 2 and 4 mirror them, left for right,
@@ -91,12 +93,12 @@ impl Control {
     }
 }
 
-/// Whether the head at `index`, in address order, is one that mirrors: heads 2 and 4.
-fn mirrors(index: usize) -> bool {
-    index % 2 == 1
-}
-
 pub struct Look {
+    /// The automatic show, counting along all the time.
+    music: Music,
+    /// The phrase the pad was put down in: the music takes the heads back on the next one.
+    /// `None` once it has.
+    music_after: Option<u64>,
     /// Where the control has each head.
     aims: [Aim; HEADS.len()],
     /// Where each head is on its wild path, while A is held and until it is back.
@@ -119,9 +121,11 @@ impl Look {
             .expect("look: the clock is before 1970");
         // Xorshift never leaves zero, so the seed may not be it.
         let mut look = Self {
+            music: Music::new(),
+            music_after: None,
             aims: [Aim { pan: 0.5, tilt: 0.5, towards: (0.5, 0.5) }; HEADS.len()],
             wild: None,
-            control: Control::Drifting,
+            control: Control::Automatic,
             colour: 0,
             gobo: 0,
             seen: Pad::default(),
@@ -139,10 +143,11 @@ impl Look {
             pad.x_button >= self.seen.x_button && pad.y_button >= self.seen.y_button,
             "look: a button count went back"
         );
+        let asked = self.music.step(dt, heard);
         // The press that makes the pad active is not one made while it is.
         let control = match (self.control, pad.active) {
-            (_, false) => Control::Drifting,
-            (Control::Drifting, true) => Control::Synchronous,
+            (_, false) => Control::Automatic,
+            (Control::Automatic, true) => Control::Synchronous,
             (mut control, true) => {
                 for _ in self.seen.x_button..pad.x_button {
                     control = control.after('X');
@@ -156,7 +161,10 @@ impl Look {
         if control != self.control {
             eprintln!("look: {control:?}");
             match control {
-                Control::Drifting => self.scatter(),
+                Control::Automatic => {
+                    self.scatter();
+                    self.music_after = Some(asked.phrase);
+                }
                 Control::Synchronous => self.converge(),
                 Control::Mirror => self.split(false),
                 Control::Opposites => self.split(true),
@@ -170,10 +178,24 @@ impl Look {
             self.steer(dt, pad);
             self.colour = stepped(self.colour, colours.len(), self.seen.left_trigger_1, pad.left_trigger_1, self.seen.left_trigger_2, pad.left_trigger_2);
             self.gobo = stepped(self.gobo, gobos.len(), self.seen.right_trigger_1, pad.right_trigger_1, self.seen.right_trigger_2, pad.right_trigger_2);
+        } else if self.music_after.is_some_and(|phrase| asked.phrase <= phrase) {
+            // The heads hold what the children left them until the music's next phrase.
         } else {
-            self.drift(dt);
-            (self.colour, self.gobo) = (0, 0);
+            if self.music_after.take().is_some() {
+                eprintln!("look: the music takes over");
+                // The children start from white and open next time.
+                (self.colour, self.gobo) = (0, 0);
+            }
+            match asked.movement {
+                Movement::Drift => self.drift(dt),
+                Movement::Spots(spots) => {
+                    for (aim, spot) in self.aims.iter_mut().zip(spots) {
+                        *aim = aimed_at(spot, *aim);
+                    }
+                }
+            }
         }
+        let music_has_heads = self.control == Control::Automatic && self.music_after.is_none();
         self.wild(dt, pad.active && pad.a);
         self.seen = pad;
         // What the heads show: the wild path while there is one, else where the control has them.
@@ -188,13 +210,17 @@ impl Look {
             within(dimmer::LEVEL, brightness(heard))
         };
         for (i, (fixture, aim)) in HEADS.iter().zip(&shown).enumerate() {
-            // A mirroring head wears the colour and gobo halfway round the wheels.
-            let (colour_index, gobo_index) = if self.control.split() && mirrors(i) {
-                ((self.colour + colours.len() / 2) % colours.len(), (self.gobo + gobos.len() / 2) % gobos.len())
+            let (colour_band, gobo_band) = if music_has_heads {
+                (asked.colours[i], asked.gobos[i])
             } else {
-                (self.colour, self.gobo)
+                // A mirroring head wears the colour and gobo halfway round the wheels.
+                let (colour_index, gobo_index) = if self.control.split() && pairs(i) {
+                    ((self.colour + colours.len() / 2) % colours.len(), (self.gobo + gobos.len() / 2) % gobos.len())
+                } else {
+                    (self.colour, self.gobo)
+                };
+                (colours[colour_index], gobos[gobo_index])
             };
-            let (colour_band, gobo_band) = (colours[colour_index], gobos[gobo_index]);
             let head::Fixture {
                 pan: pan_coarse,
                 pan_fine,
@@ -241,7 +267,7 @@ impl Look {
         let (x, y) = spot(self.aims[0]);
         let flipped = if up_for_down { (x, -y) } else { (-x, y) };
         for i in 0..self.aims.len() {
-            let spot = if mirrors(i) { flipped } else { (x, y) };
+            let spot = if pairs(i) { flipped } else { (x, y) };
             self.aims[i] = aimed_at(spot, self.aims[i]);
         }
     }
@@ -264,7 +290,7 @@ impl Look {
         }
         for i in 0..self.aims.len() {
             let aim = &mut self.aims[i];
-            let flip = mirrors(i);
+            let flip = pairs(i);
             let dx = if self.control == Control::Mirror && flip { -dx } else { dx };
             let dy = if self.control == Control::Opposites && flip { -dy } else { dy };
             let (x, y) = spot(*aim);

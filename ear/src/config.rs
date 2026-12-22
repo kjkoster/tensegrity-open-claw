@@ -44,6 +44,39 @@ pub const ONSET_K: f32 = 2.0; // fire above mean + k·std
 pub const ONSET_MIN_STRENGTH: f32 = 0.02; // absolute veto against digital silence
 pub const ONSET_REFRACTORY_S: f32 = 0.09;
 
+// ── Tone ─────────────────────────────────────────────────────────────────────
+/// The low band runs up to here, the high band from the second; tone compares their loudness.
+pub const BAND_LOW_MAX_HZ: f32 = 250.0;
+pub const BAND_HIGH_MIN_HZ: f32 = 4_000.0;
+/// Tone is a slow average, so one cymbal or one bass note does not swing it.
+pub const TONE_S: f32 = 8.0;
+
+// ── Lately ───────────────────────────────────────────────────────────────────
+pub const LOUDNESS_LATELY_S: f32 = 5.0;
+/// Onsets are counted over this window for their rate.
+pub const ONSET_RATE_WINDOW_S: f32 = 6.0;
+
+// ── Tempo ────────────────────────────────────────────────────────────────────
+/// The onset strength over this long is searched for the period it repeats at: a few bars.
+pub const TEMPO_WINDOW_S: f32 = 8.0;
+/// No estimate until this much of it is heard.
+pub const TEMPO_MIN_WINDOW_S: f32 = 4.0;
+pub const TEMPO_INTERVAL_S: f32 = 0.25;
+pub const BPM_MIN: f32 = 60.0;
+pub const BPM_MAX: f32 = 180.0;
+/// Half and double tempo are folded towards this range, where dance music lives.
+pub const BPM_PREF_MIN: f32 = 90.0;
+pub const BPM_PREF_MAX: f32 = 150.0;
+pub const BPM_PREF_BIAS: f32 = 1.15;
+/// A new tempo within this of the current one is taken at once; further away, only if the
+/// ear is this sure of it, or once it has held for the time after.
+pub const TEMPO_NEAR_BPM: f32 = 3.0;
+pub const TEMPO_SURE: f32 = 0.8;
+pub const TEMPO_PERSIST_S: f32 = 2.0;
+/// How much of the measured error in where the beat falls each estimate corrects: a beat is
+/// pulled into line over a few estimates, not jumped.
+pub const BEAT_PULL: f32 = 0.5;
+
 // ── Published features ───────────────────────────────────────────────────────
 /// Older snapshots are stale: what the ear heard then is no longer what the room sounds like.
 pub const STALE: Duration = Duration::from_millis(250);

@@ -1,9 +1,11 @@
 //! Per-block feature extraction and the silence ↔ music state machine. Runs on the ear's
 //! thread, once per block.
 
-use super::dsp::{AgcRef, Biquad, EnvFollower, NoiseFloor, OnsetDetector};
+use super::dsp::{AgcRef, Biquad, EnvFollower, NoiseFloor, OnePole, OnsetDetector};
+use super::tempo::Tempo;
 use super::AudioFeatures;
 use crate::config as cfg;
+use std::collections::VecDeque;
 use std::time::Instant;
 
 const EPS: f32 = 1e-6;
@@ -18,15 +20,29 @@ pub struct FeaturePipeline {
     /// Seconds per block.
     dt: f32,
     hpf: Biquad,
+    // the bands tone compares
+    lp_low: Biquad,
+    hp_high: Biquad,
     // envelope followers (per sample)
     env_broad: EnvFollower,
     env_fast: EnvFollower, // onset detector input, not blunted by display smoothing
+    env_low: EnvFollower,
+    env_high: EnvFollower,
     // noise floor and AGC
     floor: NoiseFloor,
     agc: AgcRef,
     // onsets
     onsets: OnsetDetector,
     onset_count: u64,
+    /// When each onset in the rate's window came, in seconds of `clock_s`.
+    onset_times: VecDeque<f64>,
+    // lately
+    loudness_lately: OnePole,
+    tone: OnePole,
+    tone_now: f32,
+    tempo: Tempo,
+    /// Seconds of input processed, for the onset rate's window.
+    clock_s: f64,
     // state machine
     state: State,
     above_s: f32,
@@ -41,8 +57,12 @@ impl FeaturePipeline {
         Self {
             dt: 1.0 / block_rate,
             hpf: Biquad::highpass(rate, cfg::HPF_HZ, cfg::FILTER_Q),
+            lp_low: Biquad::lowpass(rate, cfg::BAND_LOW_MAX_HZ, cfg::FILTER_Q),
+            hp_high: Biquad::highpass(rate, cfg::BAND_HIGH_MIN_HZ, cfg::FILTER_Q),
             env_broad: EnvFollower::new(cfg::ENV_ATTACK_S, cfg::ENV_RELEASE_S, rate),
             env_fast: EnvFollower::new(cfg::ONSET_ENV_ATTACK_S, cfg::ONSET_ENV_RELEASE_S, rate),
+            env_low: EnvFollower::new(cfg::ENV_ATTACK_S, cfg::ENV_RELEASE_S, rate),
+            env_high: EnvFollower::new(cfg::ENV_ATTACK_S, cfg::ENV_RELEASE_S, rate),
             floor: NoiseFloor::new(cfg::FLOOR_WINDOW_S, cfg::FLOOR_SUBWINDOWS, block_rate),
             agc: AgcRef::new(cfg::AGC_RISE_S, cfg::AGC_FALL_S, block_rate, cfg::AGC_MIN_REF),
             onsets: OnsetDetector::new(
@@ -53,6 +73,12 @@ impl FeaturePipeline {
                 block_rate,
             ),
             onset_count: 0,
+            onset_times: VecDeque::new(),
+            loudness_lately: OnePole::new(cfg::LOUDNESS_LATELY_S, block_rate),
+            tone: OnePole::new(cfg::TONE_S, block_rate),
+            tone_now: 0.0,
+            tempo: Tempo::new(block_rate),
+            clock_s: 0.0,
             state: State::Silence,
             above_s: 0.0,
             below_s: 0.0,
@@ -65,15 +91,19 @@ impl FeaturePipeline {
     pub fn process_block(&mut self, mono: &[f32]) -> AudioFeatures {
         assert_eq!(mono.len(), cfg::BLOCK_FRAMES, "ear: a block of the wrong size");
         let dt = self.dt;
+        self.clock_s += f64::from(dt);
 
         // per-sample filter and envelope chain
         for &sample in mono {
             let x = self.hpf.process(sample);
             self.env_broad.process(x);
             self.env_fast.process(x);
+            self.env_low.process(self.lp_low.process(x));
+            self.env_high.process(self.hp_high.process(x));
         }
         let eb = self.env_broad.value();
         let ef = self.env_fast.value();
+        let (el, eh) = (self.env_low.value(), self.env_high.value());
 
         // noise floor (frozen in MUSIC) and AGC (frozen outside MUSIC)
         let music = self.state == State::Music;
@@ -88,8 +118,21 @@ impl FeaturePipeline {
         let energy = ((eb - effective_floor).max(0.0) / span).min(cfg::NORM_HEADROOM);
 
         // onsets: rectified derivative of the fast envelope, adaptive threshold
-        if self.onsets.process(ef, agc_ref, dt) {
+        let (onset_strength, onset) = self.onsets.process(ef, agc_ref, dt);
+        if onset {
             self.onset_count += 1;
+            self.onset_times.push_back(self.clock_s);
+        }
+        let since = self.clock_s - f64::from(cfg::ONSET_RATE_WINDOW_S);
+        while self.onset_times.front().is_some_and(|&at| at < since) {
+            self.onset_times.pop_front();
+        }
+        let onset_rate = self.onset_times.len() as f32 / cfg::ONSET_RATE_WINDOW_S;
+
+        let loudness_lately = self.loudness_lately.process(energy.min(1.0));
+        // Tone only moves while there is music, so silence does not wash it out.
+        if music && el + eh > EPS {
+            self.tone_now = self.tone.process((eh - el) / (eh + el));
         }
 
         // state machine with hysteresis and hold times
@@ -103,6 +146,8 @@ impl FeaturePipeline {
                 if self.above_s > cfg::UP_HOLD_S {
                     self.state = State::Music;
                     self.below_s = 0.0;
+                    // Music after silence is taken to be a new track.
+                    self.tempo.restart();
                     eprintln!("ear: state SILENCE → MUSIC");
                 }
             }
@@ -127,9 +172,18 @@ impl FeaturePipeline {
         };
         self.music_amount += (target - self.music_amount).clamp(-slew, slew);
 
+        let tempo = self.tempo.update(onset_strength, dt, self.state == State::Music);
+
         AudioFeatures {
             at: Instant::now(),
             energy,
+            loudness_lately,
+            onset_rate,
+            tone: self.tone_now,
+            bpm: tempo.bpm,
+            tempo_confidence: tempo.confidence,
+            beat_phase: tempo.phase,
+            beat_count: tempo.beats,
             onset_count: self.onset_count,
             music_amount: self.music_amount,
             music: self.state == State::Music,
