@@ -9,7 +9,7 @@ does not fill, or fills two ways, is an error, as it is in a template, so the bu
 fails rather than compile in a guess.
 
 `cortex-build` runs it, so the Rust build reads the dot through the same reader as the Pis'
-deploys and Wrist's build, and refuses the same files.
+deploys, and refuses the same files.
 """
 
 import pathlib

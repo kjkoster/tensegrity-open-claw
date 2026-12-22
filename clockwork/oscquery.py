@@ -9,8 +9,8 @@ leaf's `VALS`, if it lists them. The shared files the device
 implements are merged in, so their leaves are printed under the device's name. With
 `--shared`, prints only `shared` or `device`: whether the file is a shared subtree.
 
-Wrist's `generate.py` imports it for the firmware's encoders, and `cortex-build` runs it for the
-brain's decoders, so both builds read the file through one reader and refuse the same files.
+`cortex-build` runs it for the brain's code, so the build reads the file through this one
+reader and refuses what it refuses.
 """
 
 import json

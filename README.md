@@ -78,7 +78,7 @@ sudo /usr/local/sbin/4g-watchdog.sh
 
 ## Attached hardware
 
-What the cabinet holds whatever the show; the show's fixtures are in [`SHOW.md`](SHOW.md).
+What the cabinet holds whatever the show; a show's fixtures are in its QLC+ workspace.
 
 | Device | Interface | Notes |
 |---|---|---|
@@ -331,8 +331,8 @@ Memory logs when GreptimeDB's answer changes: `ok`, or why it cannot write.
 
 ## Grafana
 
-**Not running.** It ran on `memory-pi`, which is gone; where it runs next is a step in
-[`TODO.md`](TODO.md). What follows is how it was.
+**Not running.** It ran on `memory-pi`, which is gone; where it runs next is not decided.
+What follows is how it was.
 
 `ssh -L 3000:localhost:3000 memory-pi`, then **`http://localhost:3000`**. Viewing needs no
 login; editing takes `admin` / `admin` until Grafana asks for a new password. Its data source,

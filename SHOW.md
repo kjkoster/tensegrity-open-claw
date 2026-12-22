@@ -1,248 +1,257 @@
-# Headless Hug — Proof of Concept
+# New Year's party show
 
-**What this file is for.** The show file for the proof of concept: what the rig does, why, the
-fixtures it uses and how each is set up. The audience is us. The show is a set of experiments
-the rig runs on a one-metre model of the *Headless Hug* sculpture, stepped through from the
-cabinet door and watched live in Grafana. Its results are recorded by run, as
-§4 says. How to get from here to a running PoC is in
-[`TODO.md`](TODO.md). The component it introduces, Wrist, is described in
-[`DESIGN.md`](DESIGN.md), and its firmware is `wrist/`; this file says how this show builds and
-uses it.
+**What this file is for.** Everything needed to build this one show: the rig, the machine,
+the inputs, what the show does and the rules the code follows. It is written for whoever
+writes the code, human or LLM. The order to build it in is [`TODO.md`](TODO.md). Facts about the hardware itself are in
+[`OWNED-DEVICES.md`](OWNED-DEVICES.md). What each fixture channel and value means is in the
+fixture definitions `fixtures/UKing-ZQ02015.qxf` and
+`fixtures/HQ-Power-VDPLPS36B2-LED-Pinspot-PAR36.qxf`; the pad's controls are in
+`fixtures/ShanWan-PC PS3 Android.qxi`. This file does not repeat them.
 
-The previous show's components are on their tags: `last-version-with-eyeball-for-group-detection`,
-`last-version-with-retina` and `last-version-with-mouth`.
+Party: the evening of 31 December 2026, at home, with children. Values marked *(default)* were
+picked to keep moving and may change; everything else is decided.
 
 ---
 
-## 1. What the PoC is for
+## The show in one paragraph
 
-The full-scale piece is a nine-metre tensegrity mast that must sway back and forth, in a
-controlled manner, unattended, with an audience present, driven through a guy wire at the
-structure's own first natural frequency. Three assumptions in that plan are measured here, on
-the model, with the drive chain in miniature:
+Guests pick the music from their phones through a Spotify Jam. Four moving heads and one wash
+light follow it: brightness always tracks the music, a dance show runs when it is loud and a
+calm show when it is quiet. A cheap wireless gamepad lets the children take over the show
+type, the colour, the gobo and where the heads point; a minute after they put it down the
+automatic shows return. At midnight one fixed moment plays, whatever anyone is pressing.
 
-1. **Wrist senses the sway** — frequency, amplitude and phase — from an accelerometer on the
-   structure, and there is a placement where it does so best.
-2. **Wrist moves the structure controllably** — the sway follows the amplitude it is sent, the
-   motion stays in one plane, and the drive brakes and stops when told.
-3. **Wrist finds and holds the resonance by itself**, repeatably: frequency and Q from a
-   pluck, the drive's phase learned while it runs, nothing calibrated by hand.
-
-The drive is compliant by design (`DESIGN.md` §3.10); a stiff line is not tried.
-
-What does not scale — the amplitude bound, the guy tension, the motor — is out of scope. What
-does scale is the code, the fixture definitions, the measurement method and the decisions.
-
-## 2. What the audience sees
-
-The model on its wooden base, a small accelerometer on it on a cable; a wire from a node on it
-down through a run of rubber bands to a motor beside the base, wrapped round the motor's shaft,
-the motor on a load cell; the cabinet; a laptop on the access point showing the Grafana
-dashboard. On the cabinet door the left lamp says what the rig is doing, the two lamps together
-plot the drive and the sway while it runs, the two buttons drive the programme, the e-stop
-lets the drive go limp.
-
-### 2.1 No calendar, no test mode
-
-The show always runs: from boot to power-off the Director runs the programme. The calendar and
-test mode stay in the code, disabled: the calendar never takes the Director to blackout, and
-the chord does nothing, so the right lamp never says test mode.
-
-### 2.2 The programme
-
-Two experiments, always one of them *armed*. The **left button selects**, the **right button
-runs**, and while an experiment runs the right button **aborts** it. Nothing starts on a press
-of the button that selects.
+## The system
 
 ```
-   armed Pluck ◀──── left ────▶ armed Run
-     │      ▲                    │      ▲
-right│      │ done/abort    right│      │ done/abort
-     ▼      │                    ▼      │
-    Pluck ──┘                   Run ────┘
+  guests' phones ── Spotify Jam ──► Spotify on the Mac
+                                          │
+                               macOS Multi-Output Device
+                                   │              │
+                              Focusrite     virtual audio device
+                                   │              │
+                         Monkey Banana speakers   ▼
+                                              the program ◄── gamepad receiver (USB HID)
+                                                  │       ◄── the Mac's clock
+                                                  ▼
+                                    USB DMX widget ("the piggy")
+                                                  │  DMX-512, one universe
+                                 head 1 ─ head 2 ─ head 3 ─ head 4 ─ wash ─ terminator
 ```
 
-- At boot the Director is in **armed Pluck**, Wrist in Blackout until the first frame.
-- Armed, the brain sends Wrist's Mode as Hold: coils enabled, the shaft locked where it is.
-  Ending or aborting an experiment is that Hold. Blackout is a Mode only: Amplitude is a size,
-  and 0 means no size, not Blackout.
-- The Director has no blackout state of its own. Wrist is otherwise in Blackout only when the
-  e-stop's mask or a lost universe puts it there (§2.4).
-- **Running** an experiment returns to the same experiment armed when it finishes or is
-  aborted, so the right button repeats it. The left button is ignored while one runs.
-- Every state is reported as `/brain/show`, as the code already does (`armed_pluck`,
-  `pluck`, `armed_run`, `run`). Each start increments `/brain/run` — a run counter, not a
-  second state — so a Grafana annotation and the numbers recorded for a run name the same
-  run.
+One program, written in Rust, runs on the Mac. It reads three inputs (sound, gamepad,
+clock), decides one frame of DMX, and sends it out through the widget. It is never in the
+path of the music.
 
-The experiments, each with what it is for. Their amplitudes and durations are named constants
-in `brain/src/show.rs`, with units.
+### The machine
 
-| experiment | what the rig does | what it answers |
+| | |
+|---|---|
+| Show and development machine | `riverrain`. The current Spotify no longer runs on `eyeson`, so the development machine is the show machine too |
+| Target | Apple silicon only |
+| How it runs | As a LaunchAgent in the logged-in session, kept alive, its output in a log file. Not from an SSH shell: macOS gives the microphone only to a program started in the user's session, after one approval at the keyboard |
+| USB | The Mac has USB-C only, so the Focusrite, the DMX widget and the gamepad receiver go through a hub with USB-A ports *(default)* |
+| Lid | Closed during the party; the Mac is set never to sleep |
+
+This rig has no cabinet, no Raspberry Pi, no emergency stop, no arming step, no network
+output and no telemetry. The show runs from the moment the program starts.
+
+### DMX out
+
+- **The widget:** the piggy. Working Rust code to drive it exists, outside this
+  repository.
+- **Cabling:** the piggy's pigtail, then the fixtures in one chain, with a 120 Ω terminator
+  in the last one's output.
+- **One universe**, framed as `DESIGN.md` gives for the cabinet's wired DMX: the same frame
+  rate, every frame padded to a full 512 slots.
+
+## The fixtures
+
+Addresses and modes are set when the rig is patched; this file fixes none of them.
+
+### Moving heads: the four UKing ZQ02015
+
+Numbered 1 to 4, left to right as the audience sees them.
+
+**What the show does with their channels:**
+
+- **Dimmer:** brightness maps onto the band where the head is lit. The dark band is used
+  only for blackout.
+- **Strobe:** always shutter open. The show has no strobe.
+- **Automatic mode and reset:** always in the ranges that do nothing.
+- **Light strips:** off *(default)*.
+- **Colours used:** the eight solid ones *(default)*.
+- **Gobos used:** open and the eight still ones *(default)*.
+- **Pan and tilt:** the real travel is not measured, so movement stays well inside the
+  nominal travel.
+- **Noise:** the motors are loud, so the calm show barely moves them.
+
+**Settings on each head's own display** are as `OWNED-DEVICES.md` gives them, with the
+address and mode matching the patch.
+
+### The wash: the HQ Power VDPLPS36B2
+
+Patched in its 3-channel mode. With no dimmer channel, its brightness is its colour scaled.
+
+## Sound
+
+Spotify on the Mac plays to a macOS Multi-Output Device, which feeds two devices side by
+side: the Focusrite USB audio interface, and through it the Monkey Banana speakers; and a
+virtual audio device written for this show. The Focusrite is the clock master and the
+virtual device has drift correction on. Because the program only listens to the virtual
+device, the music plays on if the program stops.
+
+The Mac hosts the Spotify Jam. Guests join by QR code and add tracks from their own phones.
+
+**The ear** is the part of the program that listens. It hears one of two inputs, chosen
+when the program starts:
+
+| Input | When | Hears |
 |---|---|---|
-| **Pluck** | Started by the right button only while Wrist's `/wrist/pluck` says `can`. The brain sends Pluck at the pluck amplitude, direction and speed, until `/wrist/pluck` leaves `can`, and on while it is `busy`; a press `/wrist/pluck` still answers `can` to after a second is dropped, because its Pluck never reached Wrist (a desk holding the universe), and the right button lights again: Wrist tugs once, dwells and returns slowly to where it began. When it says `cannot`, the brain sends Hold and the Pluck has finished; the ring-down is in the accelerometer's trace. It cannot be aborted: the right button is dark while it runs. | 3: resonance by free decay, no hands |
-| **Run** | The brain sends Run at the run amplitude for a few minutes, then finishes. Wrist homes, starts the model swinging if it is still, locks to the sway and drives in phase with its velocity, learning the drive's phase as it goes. | 2 and 3: the structure swings controllably at resonance, found and held by Wrist |
+| The Mac's internal microphone | From the first build | The room: speakers and voices alike |
+| The virtual audio device | The last build | Exactly what Spotify plays |
 
-Artist sessions and commissioning use QLC+'s takeover from any state, as on every show; the
-Director does not know and does not need a state for it. Wrist's channels on faders are how
-it is driven at any amplitude, and in Manual, which the programme never sends.
+Either way the ear hands the show the same three things:
 
-### 2.3 The lamps
+- **Loudness now:** one value per frame, fast enough that a beat shows.
+- **Loudness lately:** a slow average over several seconds.
+- **When** they were measured.
 
-| situation | left lamp | right lamp |
-|---|---|---|
-| armed, experiment *k* of 2 | *k* flashes of 100 ms at full, then 1.5 s dark, repeating | armed Pluck: green while `/wrist/pluck` is `can` and the button has not been pressed, dark while it is `busy` or `cannot` or stale; armed Run: off |
-| Pluck | steady 100% | off |
-| Run | the measured sine | the driven sine |
-| finished | two 1 s fades up and down, then the armed pattern | off |
-| aborted | three 100 ms flashes, then the armed pattern | off |
+The show knows nothing else about the music: no tempo, no track name, no Spotify data.
 
-**In Run, the two lamps plot the two waveforms side by side.** The right lamp shows the
-motor's phase, (1 + sin φ)/2, from `/wrist/run/phase` in each state bundle as it arrives,
-whenever `/wrist/mode` is `run`. The left shows the measured sway's phase, (1 + sin 2πφ)/2, φ
-in turns from `/dendril/sway_phase` in the same bundles, carried on at `/dendril/sway_hz`
-between them. While Wrist's OSC is stale, both lamps
-are at steady 100%.
+## The gamepad
 
-### 2.4 The e-stop, signal loss, and what the drive does
+The wireless gamepad and its receiver. What it is, its two stick modes and its faults are in
+`OWNED-DEVICES.md` and its pad profile; the rules below follow from them.
 
-The e-stop is the rig's show-stop, as the README has it, and the show runs on underneath it.
-What is specific to this show is what Wrist does — set by this show's `.qxf` and Wrist's
-firmware, used here:
+### The rules that follow
 
-- **Pressed:** the mask puts Wrist's Mode in its no-function band, **Blackout**. Wrist cannot
-  tell that from a Blackout the show asks for: it releases its coils at once, as if the
-  motor's power had been removed.
-- **Released:** the live frame returns, and Wrist takes up whatever it asks. Nothing in the fixture
-  stops motion resuming on its own. The show runs on under the stop and reads the buttons, so
-  an experiment aborted with the right button while the stop is pressed makes the release a
-  Blackout, and nothing moves.
-- **Universe lost:** no frame for E1.31's timeout, or the brain ending its stream as it stops, and Wrist
-  releases its coils at once, as for a Blackout in the frame.
-- **Boot with the stop pressed:** nothing goes out, Wrist stays in Blackout, as every fixture
-  does.
+- **Home is never read and never needed.** It is physically covered on the night. If the
+  receiver vanishes, that is a lost device like any other, and the program looks for the
+  receiver's own ID to return.
+- **The program opens the pad exclusively**, as raw HID.
+- **Only controls that behave the same in both stick modes are used.** That excludes B, the
+  right stick and the 4-way stick.
+- **A stick gives a direction, never an amount**, so both stick modes behave alike. A
+  threshold around centre keeps a resting analog stick from counting as pushed.
+- **The pad's presence cannot be known; only change can.**
+- **A held control is still held through a short gap** in the link *(default: a quarter of
+  a second)*.
+- **The lights are the only feedback** a child gets.
 
-## 3. The fixtures
+### What each control does
 
-The workspace patches two fixtures: `Face` as the code has it, and `Wrist`.
+| Control | Does |
+|---|---|
+| Start | Steps to the next show type |
+| Select, held | Blackout while held |
+| Left trigger 1 / 2 | Next / previous colour |
+| Right trigger 1 / 2 | Next / previous gobo |
+| Left stick | Moves the heads |
+| Y, A, X, held | A pose each, while held |
+| Home, B, right stick, 4-way stick, stick clicks | Ignored |
 
-### 3.1 Wrist
+**Active and idle.** The pad is active from the moment one of the used controls changes,
+and idle once none has changed for 60 seconds. Ignored controls never count.
 
-The sway drive. What it is and why is `DESIGN.md` §3.10; its firmware, with its pins and
-constants, is `wrist/`; its parts are in `OWNED-DEVICES.md`. The brain sets its mode and what
-the mode reads, and reads its OSC for the face. How this show sets it up:
+## What the show does
 
-**Patch.** `fixtures/wrist.qxf`, patched as `Wrist` in `clockwork.qxw`; its channels and bands
-are the definition's, and its address on the access point is in `clockwork.dot`. Frequency is
-16 bits because 8 would not do: a Q of 30 at 2 Hz is a resonance 0.07 Hz wide, finer than 8
-bits step across the band.
+Each frame is built in layers; a later layer wins over an earlier one.
 
-**Motor.** The closed-loop stepper, set and supplied as `OWNED-DEVICES.md` has it. Its pulses
-per revolution are set low, so the step generator's ceiling turns the shaft fast enough for a
-sharp pluck.
+### Show type
 
-**Supply.** If the e-stop button has a spare contact block, a relay on the motor's
-feed from that contact, its contacts rated for at least 50 V DC, makes "limp when pressed" a
-hardware fact as well as a DMX one; without one, Blackout over DMX is what the PoC has, and the full-scale rig
-gets the relay regardless.
+Two types: **dance** and **calm**.
 
-**Board.** Wrist's board, as `OWNED-DEVICES.md` has it, on the pins `wrist/wrist.ino` names.
-The home switch goes on GPIO13 (D7), normally open to ground with the internal pull-up, and
-Dendril's ADXL345 on GPIO5 and GPIO4 (D1 and D2, SCL and SDA), I²C at 100 kHz, which a cable
-of a metre or two carries where 400 kHz's edges are too fast for it; the boot-strapping
-pins, GPIO0, GPIO2 and GPIO15, take neither. The sensors run on the board's 3.3 V; the motor
-has its own supply, with no ground tie: the optos are the only link. The ADXL345's cable runs
-apart from the motor's.
+- **Pad idle:** chosen from loudness lately. Above a threshold, dance; below a lower one,
+  calm; in between, whichever it was. Each choice holds for a minimum time, so a gap between
+  tracks does not flip it. In silence the last type stays.
+- **Pad active:** chosen by Start, which steps through the types. The automatic choice is
+  suspended until the pad goes idle.
 
-**Wire.** The guy wire wrapped a few turns round the bare motor shaft, a capstan with its tail
-tied off, then a short cable, a hook, rubber bands in parallel, a hook and the wire to the
-chosen node. The shaft is taken to be 8 mm, 25 mm of wire a revolution; measure it. The bands
-are the series spring that turns the shaft's position into force, and their preload keeps the
-wire taut, so there is no backlash. Unpowered, the shaft holds only by its detent, taken to be
-8–15 N of wire tension; measure it. A preload above that unwinds the wraps in Blackout and
-lets the guy go slack, so the preload stays below the detent hold; there is no backup guy.
-The motor on its load cell
-sits on a wooden bridge spanning the model's base, held down by its own weight, the wire leaving the
-shaft along the cell's axis so the cell reads its tension; nothing is fixed to the sculpture
-but the wire and the accelerometer.
+**Dance:** the heads run a few movement patterns, slow enough to read, changing every so
+often together with the colour and the gobo. The wash takes the heads' colour.
 
-**Load cell.** Calibrated once per rig, in Blackout: unhook the wire and average
-`/dendril/tension_raw` from the recording, the tare; hang a known mass `m` and average again, so
-the scale is `m·g/(raw − tare)` newtons per count. Both are coded into the firmware.
+**Calm:** the heads stand nearly still on a wide, soft look, warm colours, open or gentle
+gobos. The wash carries the room.
 
-### 3.2 Dendril, the sensing
+### The children's choices
 
-Dendril is the accelerometer (`OWNED-DEVICES.md`) and the load cell of §3.1, compiled into
-Wrist's firmware and reporting as a device of its own. The accelerometer is Velcroed to the
-model, on a cable to Wrist's board run apart from the motor's. Wrist picks the sway axis at each Pluck, so its orientation does not
-matter. The three placements tried in E0 are the top node, a mid-height node, and a strut.
+While the pad is active:
 
-**Wiring.** Four cores: 3V3 to VCC, GND, SCL and SDA, to the board's pins in §3.1. At the
-breakout, CS tied to VCC, which selects I²C, and SDO to GND, which sets its address; both
-there rather than down the cable. INT1 and INT2 are left off: the board has no pin free for
-them, and the chip's FIFO holds the samples until they are read.
+- **Colour and gobo** are what the triggers last set, on all four heads. Until a trigger is
+  pressed, the show's own colour and gobo continue. The wash follows the heads' colour,
+  using the colour the definition gives for that wheel position.
+- **The left stick** moves all four heads together, mirrored left to right, so pushing
+  sideways fans the beams out or closes them and pushing up or down tilts them all. They
+  move at one fixed speed while the stick is held and stay where they are when it is let
+  go. From the first stick movement the show's own movement pauses.
+- **Y, A and X** each snap the heads to a pose while held *(default: all to the ceiling
+  centre, a fan, crossed pairs)*. On release the heads return to where they were. Poses are
+  aimed by eye in the room.
 
-### 3.3 Memory and the dashboard
+When the pad goes idle, the automatic show takes back colour, gobo and movement.
 
-Memory as the README has it, and Grafana, once it has a host again, with one provisioned
-dashboard for this show,
-`pi/memory-pi/grafana/headless-hug-poc.json`: Wrist's state and waveform bundles, its
-transitions, pluck results and protections as annotations, and `/brain/show` and `/brain/run`
-as annotations. Wrist speaks OSC only, no MQTT: it sends every bundle twice, to the brain for the
-lamps and to Memory, which records it and relays it onto the broker, so the trace runs on
-while the brain is down. The Mac is on the access point for the sessions; QLC+'s output unicasts to the brain over
-WireGuard, as `clockwork.dot` has it.
+### Brightness
 
-## 4. The experiments, in order
+The heads' dimmers and the wash follow loudness now, in every show type and under every
+choice above. The wash is softer and slower than the heads and never fully dark
+*(default)*. If the ear has gone quiet or stale, brightness holds at a steady low level.
 
-Each with what it needs working, what is read off the dashboard, and what decides it. The
-numbers are recorded by `brain/run`.
+### Blackout
 
-**E0 — Sensing, by hand.** *Needs:* Wrist's board and the accelerometer, its telemetry in
-Memory, the dashboard. *Do:* with Wrist in Blackout, pluck the model a
-centimetre by hand; three times per placement, three placements. *Read:* off the raw trace,
-f₁ from ten periods counted and Q from the cycles to half amplitude; second-mode and
-cross-axis content per placement. Also by hand: the static pull test, a luggage scale at the
-top, grams per millimetre of deflection. *Decides:* whether the model has a usable first mode
-(Q < 3 means a heavier top or a tighter net before anything else), the placement, and the
-reference numbers for everything after.
+While Select is held, the heads' dimmers and the wash go to zero. Nothing else changes:
+position, colour and gobo stay, so the look is back the instant it is released. This is a
+toy, not a safety stop; the rig has none.
 
-**E1 — Wrist from a fader.** *Needs:* Wrist's motor side, the load cell calibrated, QLC+ on
-the access point. *Do:* under takeover, Hold, then Pluck at a small Amplitude and watch it
-tug and return; Run, Amplitude up and down, then Blackout; Run again and stop the brain,
-whose stream ends, and watch the coils release at once (stopping QLC+ only hands the universe
-back to the brain); e-stop while running and watch it release at once; release the stop
-and watch it resume. *Read:* the motor's position against the wire, the load cell against
-the bands, the transitions; the accelerometer's trace clean while the motor runs. *Decides:*
-Wrist is a fixture.
+### Midnight
 
-**E2 — Three ways to pull.** *Needs:* E1, the artist. *Do:* under takeover, the wire at (a) the
-top node, (b) a mid node, (c) a pair of guys from two anchors at 90°, one on Wrist and one
-sprung; Run at three amplitudes. *Read:* sway amplitude per step of drive amplitude,
-cross-axis amplitude, how it looks. *Decides:* the pull geometry for full scale, with the
-artist.
+At 00:00:00 on 1 January 2027, by the Mac's clock in its local time, and for one minute
+*(default)*: all heads white, open gobo, full brightness, sweeping wide; the wash at full.
+Brightness does not follow the music, and the pad is ignored entirely, Select included.
+Afterwards the dance show resumes and the pad works again.
 
-**E3 — Pluck.** *Needs:* the Pluck experiment. *Do:* ten Plucks. *Read:* f₁, Q, the axis and
-the clean peaks per run, and their spread against E0. *Decides:* question 3, the resonance
-found; pass is ten within 2% of each other and of E0.
+A test trigger fires the same moment at a time given when the program starts, for
+rehearsal.
 
-**E4 — Run.** *Needs:* E3. *Do:* Run. *Read:* time to lock; the drive phase Wrist acquires and
-how it settles; the steady sway amplitude against Q times the static deflection the drive
-amplitude makes; rise time, and brake time when the Run ends; the two lamps side by side.
-*Decides:* questions 2 and 3, the resonance held and the amplitude followed.
+## When things go wrong
 
-**E5 — A long run.** *Needs:* E4. *Do:* under takeover, Run at one amplitude for an afternoon.
-*Read:* how the drive phase and the oscillator's frequency drift and whether the adaptation
-follows them without falling back to acquiring; the persisted values; every protection that
-fires. *Decides:* whether the loop holds the resonance unattended, which is the full scale's
-premise.
+| Event | The show |
+|---|---|
+| Pad off, asleep or out of range | Goes idle after 60 seconds; automatic shows |
+| Pad receiver unplugged, or turned into another device | Same; reopened when it returns |
+| Ear's input gone or silent | Steady low brightness; show type stays |
+| DMX widget unplugged | Logged and retried; the heads hold their last look |
+| Program restarted | Runs at once; no memory of the children's choices |
+| Program stopped | The heads hold their last look; the music plays on |
 
-Throughout, without being an experiment: Wrist's control-tick timing and the age of its last
-frame, with WiFi and the step pulses sharing one core. These decide nothing here; they are the
-evidence for the full scale's choice of board.
+## Rules for the code
 
-## 5. Not in this show
+- **The patch is not written in Rust.** Where each fixture sits comes from a QLC+ workspace
+  file (`.qxw`) made for this rig; what its channels and value ranges mean comes from the
+  fixture definition files (`.qxf`). The build reads both and generates a struct per
+  fixture with a named field per channel. No address, channel offset or range boundary
+  appears as a number in the show's code. A fact a definition lacks is measured and added
+  to the definition.
+- **Poses live in the workspace too**, as QLC+ scenes: where a head points is a measurement
+  taken in the room, not a constant.
+- **What is written in code is what is a choice:** thresholds, speeds, durations, which
+  colours and gobos the show uses.
+- **Inputs are state, handed in.** The ear and the pad each run on their own thread and
+  publish their newest snapshot; the show reads the snapshots once per frame and takes them
+  as arguments. Nothing that can block runs on the frame loop.
+- **A press is a counter, not a flag**, so a press shorter than a frame is still seen.
+- **A snapshot carries the time it was taken**, so an input that has gone quiet is a stale
+  snapshot, and the show decides what stale means.
+- **A fault that can go away by itself is soft:** an unplugged widget, receiver or audio
+  device is logged, retried with backoff, and costs only what it provides. The program never
+  exits over one.
+- **A fault that waiting cannot fix stops the program at once**, at startup where possible,
+  with a message naming the cause.
+- **A layer not yet built is absent, not stubbed.**
+- **This is its own rig**, with its own crate and its own workspace *(suggested names:
+  `party/`, `party.qxw`)*. The existing sculpture rig and its workspace are not changed.
 
-A stiff line. Any amplitude bound or supervisor beyond Wrist's own protections. Wind and
-weather. A sensor apart from Wrist, and Bluetooth anywhere. The ESP-based brain, RDM, the
-dials, the e-paper. Sound and vision.
+Earlier work in the repository that can be reused, each on a git tag: sound capture and
+loudness features on `last-version-with-ear` (written for Linux's ALSA, so the capture
+needs a macOS counterpart), and moving-head aiming with the reading of QLC+ scenes as poses
+on `last-version-with-mouth`.

@@ -16,8 +16,8 @@ grinder is the example — and the basic electronic components are on hand.
 
 | Machine | Details |
 |---|---|
-| `riverrain` | MacBook Air M2, local user `kjkoster`. The development machine. |
-| `eyeson` | MacBook Air 2015, dual-core Broadwell i5 at 1.6 GHz, no usable GPU, macOS Monterey (its last), no Ethernet port, local user `kjkoster`. Spare. |
+| `riverrain` | MacBook Air M2, a newer macOS than Monterey, USB-C ports only, local user `kjkoster`. The development machine. |
+| `eyeson` | MacBook Air 13-inch 2015, dual-core Intel Core i7 at 2.2 GHz, 8 GB RAM, Intel HD Graphics 6000 with 1536 MB, macOS Monterey 12.7.6 (its last), on which the current Spotify no longer runs, two USB-A ports, no Ethernet port, local user `kjkoster`. |
 | Spare Raspberry Pis | Several, at least one a Pi 4, some with more than 1 GB of RAM. Among them `memory-pi`, decommissioned after dying repeatedly: a Raspberry Pi 3 Model B, 1 GB RAM, on a DINner Plate holder, with a 64 GB SD card. |
 | ESP32 DIN-rail controllers | Two Waveshare ESP32-S3-RS485-CAN-U: an ESP32-S3 with an RS-485 and a CAN interface, in a DIN-rail case. Not in use yet. |
 
@@ -51,7 +51,8 @@ A Rittal ABS fibre box, about 60 × 60 × 20 cm, with a DIN rail.
 
 | Device | Details |
 |---|---|
-| Audio interface | Alesis io\|2, a 2-channel USB AD/DA converter, USB `0x13b2:0x0008`. Balanced main outs (TRS). |
+| 2-channel audio interface | Alesis io\|2, a 2-channel USB AD/DA converter, USB `0x13b2:0x0008`. Balanced main outs (TRS). |
+| 8-channel audio interface | Focusrite Scarlett 18i20, first generation, USB AD/DA converter. |
 | Powered speakers | Two Monkey Banana, on balanced leads. |
 | Camera | Axis M3105-LVE outdoor mini dome, discontinued, firmware 6.15.2 (never updated). 115° × 64° field of view, up to 1920×1080. An 850 nm infrared illuminator reaching about 15 m, and a removable IR-cut filter. PoE class 2; IP66. MAC `ac:cc:8e:62:c1:35`; without a DHCP server it falls back to `192.168.0.90`. Factory reset: hold the control button while powering up, 15–30 s, until the status LED flashes amber; it comes back as `root`/`pass`. |
 
@@ -61,7 +62,7 @@ A Rittal ABS fibre box, about 60 × 60 × 20 cm, with a DIN rail.
 |---|---|
 | Ball | A Seeed Studio XIAO ESP32-C3 on a battery-powered angle grinder, running off the tool's 20 V 4 Ah pack: a relay switches the grinder, and a white and a blue 3 W power LED dim through AL8860 drivers. |
 | HQ Power VDPLPS36B2 LED Pinspot PAR36 | One, very cheap RGB. Sold as a pinspot, it is a wash. Mode and address are DIP switches, not a menu — set the binary pattern from the datasheet. 3-channel RGB, or 5-channel adding a strobe and macros. Wired DMX. |
-| UKing ZQ02015 moving heads | Four, cheap LED moving heads with a colour wheel, a gobo wheel (a rose among them) and LED strips on the body. Wired DMX. Address (`Addr`) and mode (`CHnd`) are set from the display menu. Front-panel settings live in each head and survive no reset: `rPAN` and `rTiL` `no`, or one head lands nowhere near the others; `Soud` `oFF`; `bLnd` never `Auto`, which starts the head's own program on signal loss. Their motors are loud. The strobe band and the real pan and tilt travel are not measured. |
+| UKing ZQ02015 moving heads | Four, cheap LED moving heads with a colour wheel, a gobo wheel (a rose among them) and LED strips on the body. Wired DMX. Address (`Addr`) and mode (`CHnd`) are set from the display menu. Front-panel settings live in each head and survive no reset: `rPAN` and `rTiL` `no`, or one head lands nowhere near the others; `Soud` `oFF`, because `on` makes the head the master of its DMX chain: with two heads at different addresses chained and no controller, the other head followed it at once (2026-12-22); how it drives the other head is not known. Teardowns of very similar heads show RDM support, so these may have it too; not tested. `bLnd`, what the head does when it loses its signal, offers black, hold, sound and auto: set to hold, so the head keeps its last look; auto starts the head's own program. Their motors are loud. The strobe band and the real pan and tilt travel are not measured. |
 | JB Systems Space-4 laser | One. 8-channel mode. Needs its interlock plug fitted and the key turned on, or there is no output. Distrust the manual's DMX thresholds: keep channels in the 5–127 active band, out of the 0–4 dead zone. Wired DMX. |
 
 ## Motion

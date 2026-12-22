@@ -9,6 +9,12 @@
  <Manufacturer>UKing</Manufacturer>
  <Model>ZQ02015</Model>
  <Type>Moving Head</Type>
+ <!-- With Soud set to on in its display menu, a head becomes the master of its DMX chain:
+      with two heads at different addresses chained and no controller, the other head
+      followed it at once. How it drives the other head is not known.
+
+      bLnd in the display menu sets what the head does when its DMX signal is lost: black,
+      hold, sound or auto. Hold keeps the last look; auto starts the head's own program. -->
  <Channel Name="Pan" Preset="PositionPan"/>
  <Channel Name="Pan Fine" Preset="PositionPanFine"/>
  <Channel Name="Tilt" Preset="PositionTilt"/>

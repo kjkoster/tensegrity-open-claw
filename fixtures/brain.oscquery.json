@@ -12,11 +12,11 @@
       "CONTENTS": {
         "show": {
           "FULL_PATH": "/brain/show",
-          "DESCRIPTION": "The show state, test mode included: blackout and run from the calendar, test_pluck and test_blackout in test mode.",
+          "DESCRIPTION": "The show state, test mode included: blackout and run from the calendar, test_blackout in test mode.",
           "TYPE": "s",
           "ACCESS": 1,
           "RANGE": [
-            { "VALS": ["blackout", "run", "test_pluck", "test_blackout"] }
+            { "VALS": ["blackout", "run", "test_blackout"] }
           ],
           "CLOCKWORK_CHAOS_AT_RATE_HZ": 10
         },

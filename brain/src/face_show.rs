@@ -1,5 +1,5 @@
-//! The face's channels: the left lamp is the show's light, and the right lamp says a pluck can
-//! be started with the right button, or, in Run, shows the motor's phase.
+//! The face's channels: the left lamp is the show's light; the right lamp is the show's too,
+//! and no show state lights it.
 //!
 //! Only the show's side of the face. Its buttons, its e-stop and the pins that dim the lamps
 //! from the frame that went out are the face's own, in `face`.

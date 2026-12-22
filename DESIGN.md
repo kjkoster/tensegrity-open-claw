@@ -274,7 +274,6 @@ reporting a healthy signal, which reads as a wiring fault and is not one. The pa
 | `cortex-build/` | the QLC+ ingest, the calendar's resolution, and the OSC addresses generated from `fixtures/`, a build-dependency of the rig crate, Memory and `cortex` |
 | `brain/` | the rig crate: the rig's patch, its show times, and its show |
 | `memory/` | Memory (§3.9), on `chaos-pi` |
-| `wrist/` | Wrist's firmware (§3.10), C++ on the Arduino core for the ESP8266, not a crate |
 
 **Beside the crates**: `stem/` holds Stem's daemon and its Python modules; `pi/chaos-pi/` is
 what `chaos-pi` runs that belongs to no crate, Memory's and GreptimeDB's units among it;
@@ -322,8 +321,7 @@ The brain runs **two state machines, layered**, and keeps their states apart by 
 - The **rig state** — await e-stop, running, e-stop, shutdown — says whether, and what, goes
   out.
   It lives in `cortex`'s frame loop, after the arbitration, and is in the brain's telemetry.
-- The **show state** says what the show asks for. It is the rig crate's Director, described in
-  [`SHOW.md`](SHOW.md).
+- The **show state** says what the show asks for. It is the rig crate's Director.
 
 The show state machine never sees the rig state, so it has no e-stop, boot or shutdown cases,
 and runs on unchanged underneath a stop.
@@ -459,8 +457,7 @@ workspace patches them.
 | the ponytail (§3.7) | no: `last-version-with-ponytails` |
 | the mouth (§3.8) | no: `last-version-with-mouth` |
 | moving heads: their aiming and the QLC+ pointing presets (§1.1) | no: `last-version-with-mouth` |
-| Wrist (§3.10), and Dendril in its firmware | `wrist/`, `fixtures/wrist.qxf`, `fixtures/wrist.oscquery.json`, `fixtures/dendril.oscquery.json` |
-| Wrist's OSC in the brain, and the pluck it is sent | `brain/src/wrist.rs`, `brain/src/wrist_show.rs`, `show.rs`; decoders by `cortex-build` through `clockwork/oscquery.py` |
+| Wrist (§3.10), Dendril in its firmware, Wrist's OSC in the brain and the pluck it is sent, and the flashing and serial log of boards on `chaos-pi`'s USB | no: `last-version-with-wrist`, `last-version-with-dendril` |
 
 ### 3.1 Stem
 
@@ -808,7 +805,10 @@ days, not seconds.
 A guy-wire drive that sways a structure at its own first natural frequency: an integrated
 closed-loop stepper reeling the wire through a series spring, and a load cell under the motor,
 on one board that follows the universe. Its firmware is C++ on the Arduino core for the
-ESP8266, which the chip forces (§2.4).
+ESP8266, which the chip forces (§2.4). Removed; on `last-version-with-wrist` (`wrist/`, the
+brain's `wrist.rs` and `wrist_show.rs`, `attach.sh`, `clockwork/boards.py`, and
+`pi/chaos-pi/`'s `boards.sh` and `board-log.py`). Its fixture definition and both OSCQuery
+files stay in `fixtures/`.
 
 **Dendril is the sensing, a device of its own.** The accelerometer on the structure, on a cable
 to Wrist's board, and the load cell under the motor, reading the wire's tension: one component

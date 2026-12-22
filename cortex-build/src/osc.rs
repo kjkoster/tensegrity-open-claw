@@ -1,9 +1,8 @@
 //! A device's OSC address space, from its OSCQuery file in `fixtures/`, as Rust: what the brain
 //! decodes what the device sends by.
 //!
-//! The file is read by `clockwork/oscquery.py`, the reader Wrist's firmware build uses for its
-//! encoders, so the encoders and the decoders come from one reading of one file, and both
-//! builds refuse the same files.
+//! The file is read by `clockwork/oscquery.py`, so any other build that reads it through that
+//! reader gets the same reading and refuses the same files.
 
 use std::env;
 use std::fmt::Write as _;
@@ -249,7 +248,7 @@ fn render(device: &str, source: &str, leaves: &[Leaf]) -> String {
     out
 }
 
-/// `wrist_pluck` → `WristPluck`.
+/// `test_blackout` → `TestBlackout`.
 fn camel(name: &str) -> String {
     name.split('_')
         .map(|part| {

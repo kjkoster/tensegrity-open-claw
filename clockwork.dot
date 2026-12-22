@@ -92,22 +92,6 @@ digraph clockwork {
         </table>>];
     }
 
-    subgraph cluster_wrist {
-        label=<<b>wrist</b><br align="left"/>wifi 10.0.10.4 mac 18:fe:34:f3:99:56 chip esp8266<br align="left"/>>;
-        labelloc="b";
-        labeljust="l";
-
-        node [shape=plain];
-
-        wrist_firmware [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
-            <tr><td port="title"><b>firmware</b></td></tr>
-            <tr><td port="sacn">sACN udp wifi:5568</td></tr>
-        </table>>];
-        wrist_dendril [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
-            <tr><td port="title"><b>dendril</b></td></tr>
-        </table>>];
-    }
-
     subgraph cluster_mac {
         label=<<b>mac</b><br align="left"/>en0 dhcp wifi<br align="left"/>utun 10.8.0.4 wireguard<br align="left"/>>;
         labelloc="b";
@@ -147,22 +131,12 @@ digraph clockwork {
     subgraph sacn {
         edge [color="#2ca02c", fontcolor="#2ca02c", penwidth=2.5];
         mac_qlc:title        -> chaos_pi_brain:sacn [xlabel="sACN, unicast over WireGuard"];
-        chaos_pi_brain:title -> wrist_firmware:sacn [xlabel="sACN, unicast"];
     }
 
     subgraph osc {
         edge [color="#1f77b4", fontcolor="#1f77b4", penwidth=2.5];
-        wrist_firmware:title -> chaos_pi_brain:osc       [xlabel="OSC"];
-        wrist_firmware:title -> chaos_pi_memory:osc      [xlabel="OSC"];
-        wrist_dendril:title  -> chaos_pi_memory:osc      [xlabel="OSC"];
-        wrist_dendril:title  -> chaos_pi_brain:osc       [xlabel="OSC, the sway for the face"];
         chaos_pi_brain:title -> chaos_pi_memory:osc      [xlabel="OSC"];
         chaos_pi_face:title  -> chaos_pi_memory:osc      [xlabel="OSC"];
-    }
-
-    subgraph in_process {
-        edge [color="#1f77b4", fontcolor="#1f77b4", penwidth=2.5, style=dashed];
-        wrist_dendril:title -> wrist_firmware:title [xlabel="the sway's phase, in memory"];
     }
 
     subgraph mqtt {

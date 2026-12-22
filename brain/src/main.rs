@@ -11,8 +11,6 @@ mod face;
 mod face_show;
 mod report;
 mod show;
-mod wrist;
-mod wrist_show;
 
 // `patch`, generated from clockwork.qxw by the ingest, and `network`, from clockwork.dot. The
 // workspace and the `.qxf` definitions are the source of truth for the patch, the dot for the
@@ -23,12 +21,9 @@ include!(concat!(env!("OUT_DIR"), "/rig.rs"));
 // `shows`, generated from `shows.rs`: every show as instants, with its dark stretches.
 include!(concat!(env!("OUT_DIR"), "/shows.rs"));
 
-// `osc::wrist` and `osc::dendril`, generated from `fixtures/wrist.oscquery.json` and
-// `fixtures/dendril.oscquery.json`: the addresses Wrist's board sends and their values, which
-// the brain decodes by; `osc::brain` and `osc::face`, the addresses the brain sends.
+// `osc::brain` and `osc::face`, generated from their `fixtures/*.oscquery.json`: the addresses
+// the brain sends.
 mod osc {
-    include!(concat!(env!("OUT_DIR"), "/osc_wrist.rs"));
-    include!(concat!(env!("OUT_DIR"), "/osc_dendril.rs"));
     include!(concat!(env!("OUT_DIR"), "/osc_brain.rs"));
     include!(concat!(env!("OUT_DIR"), "/osc_face.rs"));
 }
@@ -40,8 +35,6 @@ fn main() {
     let (frames, sent_frames) = latest(cortex::dmx::BLACKOUT);
     let (face, face_state) = face::claim(sent_frames);
     let estop_state = face_state.clone();
-    // Wrist's OSC, which the show plucks it by and shows its phase and the sway's from.
-    let wrist_reports = wrist::spawn(network::OSC_BIND);
     let (mut show, show_states) = Show::new(&shows::CALENDAR);
     // What the frame loop decides, which the brain's OSC reports with the show and the face.
     let (decisions, decided) = latest(cortex::Decision::BOOT);
@@ -57,7 +50,7 @@ fn main() {
         // Every fixture named here comes from the QLC+ patch, so this closure is also the
         // record of which patched fixtures the daemon actually drives.
         show: Box::new(move |_dt: f64, slots: &mut [u8]| {
-            show.fill(slots, &face_state.snapshot(), wrist_reports.snapshot());
+            show.fill(slots, &face_state.snapshot());
         }),
         tasks: Box::new(move |spawner| {
             face::spawn(spawner, face);

@@ -33,7 +33,7 @@ import pathlib
 import re
 import sys
 
-# The dot's reader, beside this file, shared with wrist/generate.py. Put on the path by hand:
+# The dot's reader, beside this file, shared with facts.py. Put on the path by hand:
 # run with -I, Python adds no directory of its own, not even this one.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from dot import Dot, addresses, bound, fail, macs, networks, reach  # noqa: E402

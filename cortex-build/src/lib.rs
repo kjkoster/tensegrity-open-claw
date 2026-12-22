@@ -355,8 +355,8 @@ struct Dot {
 }
 
 /// The dot's reader, `clockwork/dot.py`, beside the dot; `facts.py` prints what it works out.
-/// One reader for the Pis' deploys, Wrist's build and this one, so all three refuse the same
-/// files, rather than a second parser here that would have to fail exactly where it does.
+/// One reader for the Pis' deploys and this build, so both refuse the same files, rather than
+/// a second parser here that would have to fail exactly where it does.
 fn read_dot(network: &Network) -> Dot {
     let clockwork = network
         .dot
@@ -426,7 +426,7 @@ fn read_dot(network: &Network) -> Dot {
 }
 
 /// Runs one of the Python readers in `clockwork/` on `file`, and returns what it prints. The
-/// readers are shared with the Pis' deploys and Wrist's build, so every build refuses the same
+/// readers are shared with the Pis' deploys, so every build refuses the same
 /// files; a file a reader refuses fails this build with its message.
 fn read_with(reader: &Path, file: &Path, args: &[&str]) -> String {
     // -I, so nothing in the environment or the working directory changes what runs.

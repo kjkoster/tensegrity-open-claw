@@ -1,6 +1,5 @@
 """Reads `clockwork.dot`, the rig's IP space, for the generators that compile config from it:
-`wrist/generate.py` for Wrist's firmware, `pi_network.py` for the Pis, and `facts.py` for the
-Rust build.
+`pi_network.py` for the Pis, and `facts.py` for the Rust build.
 
 Only the subset of the DOT language the file uses: subgraphs, node, edge and attribute
 statements, quoted strings and HTML-like labels. A statement this parser does not know is an
