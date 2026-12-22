@@ -4,7 +4,8 @@
 //! For each fixture model the workspace patches, a module named after it holds a `Fixture`
 //! struct with a `Channel` per channel of its mode, a module per channel whose definition names
 //! its bands, with a `Capability` per band and `ALL` in the definition's order, and `PATCHED`,
-//! every fixture of that model, in address order. `PATCH` lists them all, for the log.
+//! every fixture of that model, in address order. A moving head's module also has its pan and
+//! tilt travel, `PAN_TRAVEL` and `TILT_TRAVEL`. `PATCH` lists them all, for the log.
 //!
 //! Anything the generated code could not stand behind fails the build: a fixture with no
 //! definition here, one model in two modes, a fixture outside the first universe or overlapping
@@ -32,6 +33,8 @@ struct Definition {
     channels: BTreeMap<String, Vec<Capability>>,
     /// Each mode's channels, in slot order.
     modes: BTreeMap<String, Vec<String>>,
+    /// How far a moving head's pan and tilt travel, in degrees; `None` for any other fixture.
+    travel: Option<(f64, f64)>,
 }
 
 struct Patched {
@@ -166,7 +169,20 @@ fn read_definitions(dir: &Path) -> BTreeMap<(String, String), Definition> {
                 (name, numbered.into_iter().map(|(_, channel)| channel).collect())
             })
             .collect();
-        if definitions.insert(key.clone(), Definition { file, channels, modes }).is_some() {
+        let travel = top
+            .children()
+            .filter(|n| n.has_tag_name("Physical"))
+            .flat_map(|physical| physical.children())
+            .find(|n| n.has_tag_name("Focus") && n.attribute("Type") == Some("Head"))
+            .map(|focus| {
+                let pan: f64 = attribute(focus, "PanMax", &file);
+                let tilt: f64 = attribute(focus, "TiltMax", &file);
+                if pan <= 0.0 || tilt <= 0.0 {
+                    panic!("{file}: a moving head whose pan travels {pan}° and tilt {tilt}°");
+                }
+                (pan, tilt)
+            });
+        if definitions.insert(key.clone(), Definition { file, channels, modes, travel }).is_some() {
             panic!("fixtures/ has two definitions of {} {}", key.0, key.1);
         }
     }
@@ -286,6 +302,11 @@ pub struct Patched {
             writeln!(out, "        pub {field}: Channel,").unwrap();
         }
         writeln!(out, "    }}\n").unwrap();
+
+        if let Some((pan, tilt)) = def.travel {
+            writeln!(out, "    /// How far pan and tilt travel, in degrees.").unwrap();
+            writeln!(out, "    pub const PAN_TRAVEL: f64 = {pan:?};\n    pub const TILT_TRAVEL: f64 = {tilt:?};\n").unwrap();
+        }
 
         for (channel, field) in channels.iter().zip(&fields) {
             let capabilities = &def.channels[channel];

@@ -1,8 +1,10 @@
 //! Cerebellum: the New Year's party show, on `riverrain`. It logs the patch it was built with
-//! at start, and sends one look whose brightness follows the room's loudness, heard through the
-//! system's default input, through the DMX widget. It logs what is done with the gamepad.
+//! at start, and sends one look through the DMX widget: its brightness follows the room's
+//! loudness, heard through the system's default input, and the children's gamepad steers the
+//! heads and blacks them out; what that look does is in `look.rs`.
 
 use latest::Latest;
+use look::Look;
 use patch::SLOTS;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,14 +36,18 @@ fn main() {
     let frames = Latest::new([0u8; SLOTS]);
     dmx_piggy::spawn(frames.clone(), period);
     let heard = ear::spawn();
-    thumb::spawn();
+    let thumb = thumb::spawn();
 
     // The frame loop: every slot not filled stays at zero.
-    let started = Instant::now();
-    let mut next = started;
+    let mut look = Look::new();
+    let mut last = Instant::now();
+    let mut next = last;
     loop {
+        let now = Instant::now();
+        let dt = now.duration_since(last).as_secs_f64();
+        last = now;
         let mut frame = [0u8; SLOTS];
-        look::fill(&mut frame, started.elapsed().as_secs_f64(), heard.fresh());
+        look.fill(&mut frame, dt, heard.fresh(), thumb.pad());
         frames.publish(frame);
         next += period;
         match next.checked_duration_since(Instant::now()) {

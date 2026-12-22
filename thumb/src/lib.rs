@@ -3,12 +3,17 @@
 //! among it, sees nothing of it.
 //!
 //! The receiver comes up as `PC/PS3/Android`, and holding Home six seconds turns it into an
-//! Xbox 360 pad until it loses power; either is opened, each read with its own report layout.
+//! Xbox 360 pad, and back; either is opened, each read with its own report layout.
+//!
 //! It logs each button's press and release, read from its pressure where it has one; the two
 //! sticks, raw and centred, whenever one moves; and every other axis as it moves between low,
-//! middle and high. Each goes by the name the pad's QLC+ input profile gives it; a control the
-//! profile does not name, and any bit of the report that is no control's, is logged as
-//! unknown.
+//! middle and high. What the show uses it does not log: B, the stick clicks, the 4-way stick,
+//! the left stick and the triggers. Each goes by the name the pad's QLC+ input profile gives
+//! it; a control the profile does not name, and any bit of the report that is no control's, is
+//! logged as unknown.
+//!
+//! What the show needs of it is handed over as a [`Pad`]: whether the children are using the
+//! pad, what is held, which way the sticks point, and how often each trigger was pressed.
 //!
 //! A lost or failed receiver is logged and the thread goes back to waiting for it: losing the
 //! pad costs the children their controls, never the program.
@@ -16,6 +21,7 @@
 use hidapi::{HidApi, HidDevice};
 use std::convert::Infallible;
 use std::error::Error;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,9 +29,68 @@ use std::time::{Duration, Instant};
 const DEVICE_POLL: Duration = Duration::from_millis(500);
 /// How long to wait after a failure before looking for the receiver again.
 const RETRY_AFTER: Duration = Duration::from_secs(2);
-/// How long one read waits for a report. Nothing in that time is not a fault: it is looked at
-/// again.
-const READ_TIMEOUT_MS: i32 = 1000;
+/// How long one read waits for a report. Nothing in that time is not a fault: the pad going
+/// inactive is looked at, and the read tried again.
+const READ_TIMEOUT_MS: i32 = 100;
+/// The pad is inactive once no press or change has come in for this long, with nothing held
+/// that the show uses.
+const INACTIVE_AFTER: Duration = Duration::from_secs(10);
+/// A centred stick axis points that way from this far out; nearer the middle, it does not.
+const STICK_POINTS_FROM: f32 = 0.5;
+
+/// What the children are doing with the pad, for the show.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pad {
+    /// Whether the children are using it: from a press or a change, until none has come in for
+    /// a while with nothing held.
+    pub active: bool,
+    /// Whether B is held.
+    pub b: bool,
+    /// Whether either stick is clicked in and held.
+    pub click: bool,
+    /// Which way the left stick points, each -1, 0 or +1: right, and up, are +1.
+    pub x: i8,
+    pub y: i8,
+    /// Which way the 4-way stick is pressed, the same way; opposite directions at once cancel.
+    pub four_way_x: i8,
+    pub four_way_y: i8,
+    /// How often each trigger has been pressed since the program started: counters, not flags,
+    /// so a press between two looks is not missed.
+    pub left_trigger_1: u64,
+    pub left_trigger_2: u64,
+    pub right_trigger_1: u64,
+    pub right_trigger_2: u64,
+}
+
+impl Pad {
+    /// The pad with nothing in use, keeping the counts.
+    fn idle(self) -> Self {
+        Self {
+            left_trigger_1: self.left_trigger_1,
+            left_trigger_2: self.left_trigger_2,
+            right_trigger_1: self.right_trigger_1,
+            right_trigger_2: self.right_trigger_2,
+            ..Self::default()
+        }
+    }
+}
+
+/// The pad as last read. Cheap to clone; reading it never waits on the pad for longer than a
+/// copy. With no receiver, it is inactive.
+#[derive(Clone)]
+pub struct Thumb(Arc<Mutex<Pad>>);
+
+impl Thumb {
+    pub fn pad(&self) -> Pad {
+        // A poisoned lock means a thread panicked holding it, which under `panic = "abort"`
+        // cannot happen; if it ever does, that is a bug to see.
+        *self.0.lock().expect("thumb: poisoned")
+    }
+
+    fn publish(&self, pad: Pad) {
+        *self.0.lock().expect("thumb: poisoned") = pad;
+    }
+}
 
 type Failure = Box<dyn Error + Send + Sync>;
 
@@ -49,6 +114,8 @@ struct Identity {
     /// touched, a change in those axes is the 4-way stick's, not the stick's they belong to.
     four_way: &'static [usize],
     four_way_axes: &'static [At],
+    /// Which way the left stick's Y reads when it is pushed up, -1 or +1.
+    up: i8,
     /// The two sticks' axes, logged raw and centred together whenever one changes, not by
     /// level.
     sticks: &'static [Stick],
@@ -250,6 +317,8 @@ const IDENTITIES: [Identity; 2] = [
         ignored: &[(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7)],
         four_way: &[7, 8, 9, 10],
         four_way_axes: &[At::U8(3), At::U8(4)],
+        // As measured: the 4-way stick's up reads 0.
+        up: -1,
         // As measured: the sticks rest at 128 with binary sticks and at 127 with analog ones.
         // Right stick X rests at 128 with binary sticks, where it does not respond, and between
         // 172 and 182 with analog ones, where it was never seen below 129: its left is lost.
@@ -271,6 +340,8 @@ const IDENTITIES: [Identity; 2] = [
         ignored: &[],
         four_way: &[],
         four_way_axes: &[],
+        // As an Xbox 360 pad reports it; not measured on this one.
+        up: 1,
         // As measured: left X rests at 0, the Ys at -256. Right stick X never goes below 0, and
         // rested between 12032 and 16128 over the sessions measured.
         sticks: &[
@@ -301,31 +372,118 @@ impl Level {
     }
 }
 
-/// Starts the thumb on its own thread.
-pub fn spawn() {
+/// Starts the thumb on its own thread, and returns what it reads.
+pub fn spawn() -> Thumb {
+    let thumb = Thumb(Arc::new(Mutex::new(Pad::default())));
+    let publisher = thumb.clone();
     thread::Builder::new()
         .name("thumb".into())
-        .spawn(run)
+        .spawn(move || run(&publisher))
         .expect("cannot start the thumb thread");
+    thumb
 }
 
-fn run() -> ! {
+fn run(thumb: &Thumb) -> ! {
     // A HID layer that will not start cannot be waited out.
     let mut api = HidApi::new().expect("thumb: cannot start the HID layer");
     api.set_open_exclusive(true);
     loop {
         let (identity, device) = wait_for_pad(&mut api);
-        let Err(e) = follow(identity, &device);
+        let Err(e) = follow(identity, &device, thumb);
         drop(device);
+        let pad = thumb.pad();
+        if pad.active {
+            eprintln!("thumb: {}: inactive", identity.mode);
+        }
+        thumb.publish(pad.idle());
         eprintln!("thumb: {}: {e}; looking for it again in {}s", identity.mode, RETRY_AFTER.as_secs());
         thread::sleep(RETRY_AFTER);
     }
 }
 
-/// Reads the pad's reports and logs each change, until a read fails.
-fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure> {
+/// Whether the pad is in use: since the last press or change, or while something is held.
+struct Activity {
+    last: Option<Instant>,
+    active: bool,
+}
+
+impl Activity {
+    /// Takes in whether anything was pressed, changed or held just now, and logs a change of
+    /// state.
+    fn update(&mut self, mode: &str, now: Instant, busy: bool) -> bool {
+        if busy {
+            self.last = Some(now);
+        }
+        let active = self.last.is_some_and(|last| now.duration_since(last) < INACTIVE_AFTER);
+        if active != self.active {
+            eprintln!("thumb: {mode}: {}", if active { "active" } else { "inactive" });
+            self.active = active;
+        }
+        active
+    }
+}
+
+/// The index of the control the profile gives `name`. The show needs it, so a profile without
+/// it is a fault that waiting cannot fix.
+fn named(names: &[String], identity: &Identity, name: &str) -> usize {
+    names
+        .iter()
+        .position(|n| n == name)
+        .unwrap_or_else(|| panic!("thumb: {}'s profile has no control named {name:?}", identity.name))
+}
+
+/// The index of the 4-way stick's control for `direction`. Under the first identity its
+/// directions are no profile's channels, so their names are marked unknown.
+fn four_way(names: &[String], identity: &Identity, direction: &str) -> usize {
+    let name = format!("4-way stick {direction}");
+    names
+        .iter()
+        .position(|n| *n == name || n.strip_prefix("unknown ") == Some(name.as_str()))
+        .unwrap_or_else(|| panic!("thumb: {} has no control named {name:?}", identity.name))
+}
+
+/// Whether the button `c` is held: from its pressure, or its bit.
+fn held(identity: &Identity, pressed: &[bool], report: &[u8], c: usize) -> bool {
+    match identity.controls[c].at {
+        At::Pressure(_) => pressed[c],
+        At::Bit { byte, bit } => report[byte] >> bit & 1 != 0,
+        _ => panic!("thumb: {}'s control {c} is no button", identity.name),
+    }
+}
+
+/// Which way a centred axis points: -1, 0 or +1.
+fn direction_of(centred: f32) -> i8 {
+    if centred >= STICK_POINTS_FROM {
+        1
+    } else if centred <= -STICK_POINTS_FROM {
+        -1
+    } else {
+        0
+    }
+}
+
+/// Reads the pad's reports, logs each change and publishes what the show needs, until a read
+/// fails.
+fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infallible, Failure> {
     let mode = identity.mode;
     let names: Vec<String> = identity.controls.iter().map(|c| name(identity, c)).collect();
+    let b = named(&names, identity, "B");
+    let clicks = [named(&names, identity, "Left stick click"), named(&names, identity, "Right stick click")];
+    let stick_x = named(&names, identity, "Left stick X");
+    let stick_y = named(&names, identity, "Left stick Y");
+    let [right, left, up, down] = ["right", "left", "up", "down"].map(|d| four_way(&names, identity, d));
+    let triggers = ["Left trigger 1", "Left trigger 2", "Right trigger 1", "Right trigger 2"]
+        .map(|name| named(&names, identity, name));
+    // What the show uses is not logged as it moves: it would drown out everything else. The
+    // hat switch is the 4-way stick too.
+    let mut used = vec![b, clicks[0], clicks[1], right, left, up, down, stick_x, stick_y];
+    used.extend(triggers);
+    let quiet: Vec<bool> = (0..identity.controls.len())
+        .map(|c| used.contains(&c) || matches!(identity.controls[c].at, At::Hat(_)))
+        .collect();
+    let mut activity = Activity { last: None, active: false };
+    // The counts go on from where the last receiver left them.
+    let mut pad = thumb.pad().idle();
     let known = known_bits(identity);
     let mut buffer = [0u8; 64];
     // Compared against all zeros at first, so whatever the first report holds is logged.
@@ -346,11 +504,22 @@ fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure
         })
         .collect();
     let mut four_way_until: Option<Instant> = None;
+    // The first report is compared against all zeros, so its differences are no one's doing.
+    let mut first = true;
     loop {
         let len = device
             .read_timeout(&mut buffer, READ_TIMEOUT_MS)
             .map_err(|e| format!("reading: {e}"))?;
         if len == 0 {
+            // Nothing new, but the pad may have gone inactive in the meantime.
+            let held = pad.b
+                || pad.click
+                || pad.x != 0
+                || pad.y != 0
+                || pad.four_way_x != 0
+                || pad.four_way_y != 0;
+            pad.active = activity.update(mode, Instant::now(), held);
+            thumb.publish(pad);
             continue;
         }
         if len != identity.report_len {
@@ -367,6 +536,10 @@ fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure
             four_way_until = Some(now + FOUR_WAY_SETTLE);
         }
         let four_way_has_axes = four_way_until.is_some_and(|until| now < until);
+        // Whether a button or the hat switch changed in this report, and which controls were
+        // pressed in it: a button down, or an analog trigger pushed high.
+        let mut pressed_or_released = false;
+        let mut pressed_now = vec![false; identity.controls.len()];
 
         for (i, (control, name)) in identity.controls.iter().zip(&names).enumerate() {
             match control.at {
@@ -374,22 +547,33 @@ fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure
                     let value = report[byte];
                     let is = if pressed[i] { value >= RELEASED_BELOW } else { value >= PRESSED_FROM };
                     if is != pressed[i] {
-                        eprintln!("thumb: {mode}: {name} {} ({value})", if is { "pressed" } else { "released" });
+                        if !quiet[i] {
+                            eprintln!("thumb: {mode}: {name} {} ({value})", if is { "pressed" } else { "released" });
+                        }
                         pressed[i] = is;
+                        pressed_now[i] = is;
+                        pressed_or_released = true;
                     }
                 }
                 At::Bit { byte, bit } => {
                     let was = previous[byte] >> bit & 1 != 0;
                     let is = report[byte] >> bit & 1 != 0;
                     if is != was {
-                        eprintln!("thumb: {mode}: {name} {}", if is { "pressed" } else { "released" });
+                        if !quiet[i] {
+                            eprintln!("thumb: {mode}: {name} {}", if is { "pressed" } else { "released" });
+                        }
+                        pressed_now[i] = is;
+                        pressed_or_released = true;
                     }
                 }
                 At::Hat(byte) => {
                     let was = direction(previous[byte]);
                     let is = direction(report[byte]);
                     if is != was {
-                        eprintln!("thumb: {mode}: {name} {is}");
+                        if !quiet[i] {
+                            eprintln!("thumb: {mode}: {name} {is}");
+                        }
+                        pressed_or_released = true;
                     }
                 }
                 At::Header(byte) => {
@@ -412,7 +596,13 @@ fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure
                     }
                     let (is, value) = level(at, report);
                     if Some(is) != logged[i] {
-                        eprintln!("thumb: {mode}: {name} {} ({value})", is.word());
+                        if !quiet[i] {
+                            eprintln!("thumb: {mode}: {name} {} ({value})", is.word());
+                        }
+                        if is == Level::High {
+                            pressed_now[i] = true;
+                            pressed_or_released = true;
+                        }
                         logged[i] = Some(is);
                     }
                 }
@@ -423,25 +613,56 @@ fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure
         // centred to two places, so a wobble inside the resting band logs nothing.
         let mut changed = false;
         let mut values = Vec::new();
+        // Which way the left stick points; an axis the 4-way stick has points nowhere.
+        let (mut x, mut y) = (0, 0);
         for (s, stick) in identity.sticks.iter().enumerate() {
-            let name = &names[identity
+            let c = identity
                 .controls
                 .iter()
                 .position(|control| control.at == stick.at)
-                .expect("thumb: a stick axis that is no control")];
+                .expect("thumb: a stick axis that is no control");
+            let name = &names[c];
             let raw = level(stick.at, report).1;
             if four_way_has_axes && identity.four_way_axes.contains(&stick.at) {
                 values.push(format!("{name} {raw} (the 4-way stick's)"));
                 continue;
             }
             let is = stick.centred(raw);
-            changed |= (sticks_logged[s] * 100.0).round() != (is * 100.0).round();
+            changed |= !quiet[c] && (sticks_logged[s] * 100.0).round() != (is * 100.0).round();
             sticks_logged[s] = is;
             values.push(format!("{name} {raw} ({is:+.2})"));
+            if c == stick_x {
+                x = direction_of(is);
+            } else if c == stick_y {
+                y = direction_of(is) * identity.up;
+            }
         }
         if changed {
             eprintln!("thumb: {mode}: sticks: {}", values.join(", "));
         }
+
+        let b_held = held(identity, &pressed, report, b);
+        let click = clicks.iter().any(|&c| held(identity, &pressed, report, c));
+        let is = |c| i8::from(held(identity, &pressed, report, c));
+        let (four_way_x, four_way_y) = (is(right) - is(left), is(up) - is(down));
+        let moved = (x, y) != (pad.x, pad.y);
+        let pushed = x != 0 || y != 0 || four_way_x != 0 || four_way_y != 0;
+        let busy = (!first && (pressed_or_released || moved)) || b_held || click || pushed;
+        pad = Pad {
+            active: activity.update(mode, now, busy),
+            b: b_held,
+            click,
+            x,
+            y,
+            four_way_x,
+            four_way_y,
+            left_trigger_1: pad.left_trigger_1 + u64::from(pressed_now[triggers[0]]),
+            left_trigger_2: pad.left_trigger_2 + u64::from(pressed_now[triggers[1]]),
+            right_trigger_1: pad.right_trigger_1 + u64::from(pressed_now[triggers[2]]),
+            right_trigger_2: pad.right_trigger_2 + u64::from(pressed_now[triggers[3]]),
+        };
+        thumb.publish(pad);
+        first = false;
 
         for (i, mask) in known.iter().enumerate() {
             let unknown = !mask;

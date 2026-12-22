@@ -19,8 +19,8 @@ picked to keep moving and may change; everything else is decided.
 Guests pick the music from their phones through a Spotify Jam. Four moving heads and one wash
 light follow it: brightness always tracks the music, a dance show runs when it is loud and a
 calm show when it is quiet. A cheap wireless gamepad lets the children take over the show
-type, the colour, the gobo and where the heads point; a minute after they put it down the
-automatic shows return. At midnight one fixed moment plays, whatever anyone is pressing.
+type, the colour, the gobo and where the heads point, and black out the room; a short while
+after they put it down the automatic shows return. At midnight one fixed moment plays, whatever anyone is pressing.
 
 ## The system
 
@@ -122,19 +122,26 @@ The show knows nothing else about the music: no tempo, no track name, no Spotify
 
 ## The gamepad
 
-The wireless gamepad and its receiver. What it is, its two stick modes and its faults are in
-`OWNED-DEVICES.md` and its pad profiles; the rules below follow from them.
+The wireless gamepad and its receiver. What it is, its modes and its faults are in
+`OWNED-DEVICES.md` and its pad profiles; the rules below follow from them. It is read by the
+thumb, `thumb/`.
 
 ### The rules that follow
 
-- **Home is never read and never needed.** It is physically covered on the night. If the
-  receiver vanishes, that is a lost device like any other, and the program looks for the
-  receiver's own ID to return.
+- **The pad works in all three of its modes**: binary or analog sticks under the receiver's
+  first identity, and its Xbox identity. Children press Home, so the show cannot count on
+  any one of them. Home is covered on the night all the same: switching identities while
+  the program holds the pad has panicked macOS once. If the receiver vanishes, that is a lost
+  device like any other, and the program looks for either of its identities to return.
 - **The program opens the pad exclusively**, as raw HID.
-- **Only controls that behave the same in both stick modes are used.** That excludes B, the
-  right stick and the 4-way stick.
-- **A stick gives a direction, never an amount**, so both stick modes behave alike. A
-  threshold around centre keeps a resting analog stick from counting as pushed.
+- **Only controls that work in all three modes are used.** That excludes the right stick.
+  The 4-way stick is read as four buttons, which every mode has; in the binary mode it also
+  moves the left stick's axes, which then do not count as the left stick.
+- **A button is read from how hard it is pressed where the pad says so**, not from its bit:
+  the bits chatter, B's from a touch on Home.
+- **A stick gives a direction, never an amount**, so every mode behaves alike: each axis is
+  -1, 0 or +1. A resting band and a threshold around it keep a resting stick, off centre or
+  not, from counting as pushed.
 - **The pad's presence cannot be known; only change can.**
 - **A held control is still held through a short gap** in the link *(default: a quarter of
   a second)*.
@@ -145,15 +152,19 @@ The wireless gamepad and its receiver. What it is, its two stick modes and its f
 | Control | Does |
 |---|---|
 | Start | Steps to the next show type |
-| Select, held | Blackout while held |
+| B, held | Blackout while held |
+| Either stick clicked in, held | Full brightness while held |
 | Left trigger 1 / 2 | Next / previous colour |
 | Right trigger 1 / 2 | Next / previous gobo |
 | Left stick | Moves the heads |
+| 4-way stick | Moves the heads, faster |
 | Y, A, X, held | A pose each, while held |
-| Home, B, right stick, 4-way stick, stick clicks | Ignored |
+| Home, Select, right stick | Nothing |
 
-**Active and idle.** The pad is active from the moment one of the used controls changes,
-and idle once none has changed for 60 seconds. Ignored controls never count.
+**Active and idle.** The pad is active from the moment any button is pressed or released or
+the left stick changes direction, ignored controls included, and stays active while B or a
+stick click is held or either stick is pushed. It goes idle once none of that has happened for a while, and at
+once when the receiver is lost.
 
 ## What the show does
 
@@ -182,15 +193,19 @@ While the pad is active:
 - **Colour and gobo** are what the triggers last set, on all four heads. Until a trigger is
   pressed, the show's own colour and gobo continue. The wash follows the heads' colour,
   using the colour the definition gives for that wheel position.
-- **The left stick** moves all four heads together, mirrored left to right, so pushing
-  sideways fans the beams out or closes them and pushing up or down tilts them all. They
-  move at one fixed speed while the stick is held and stay where they are when it is let
-  go. From the first stick movement the show's own movement pauses.
+- **The left stick and the 4-way stick** move the heads' spot the way they are pushed,
+  sideways or up and down on the surface the heads face, not their pan and tilt; the 4-way
+  stick faster. As the pad becomes active the heads snap together to the spot that is the
+  least movement for them all, and the sticks take them from there. They move at a fixed
+  speed while a stick is held and stay where they are when it is let go. While the pad is active the show's own
+  movement pauses.
 - **Y, A and X** each snap the heads to a pose while held *(default: all to the ceiling
   centre, a fan, crossed pairs)*. On release the heads return to where they were. Poses are
   aimed by eye in the room.
 
-When the pad goes idle, the automatic show takes back colour, gobo and movement.
+When the pad goes idle, the automatic show takes back colour, gobo and movement, from
+wherever the children left the heads. Until the dance and calm shows exist, that movement is
+each head drifting on its own, slowly, towards one random point after another.
 
 ### Brightness
 
@@ -198,17 +213,18 @@ The heads' dimmers and the wash follow loudness now, in every show type and unde
 choice above. The wash is softer and slower than the heads and never fully dark
 *(default)*. If the ear has gone quiet or stale, brightness holds at a steady low level.
 
-### Blackout
+### Blackout and full
 
-While Select is held, the heads' dimmers and the wash go to zero. Nothing else changes:
-position, colour and gobo stay, so the look is back the instant it is released. This is a
-toy, not a safety stop; the rig has none.
+While B is held, the heads' dimmers and the wash go to off; while a stick is clicked in and
+held, to full. Blackout wins when both are held. Nothing else changes: position, colour and
+gobo stay, so the look is back the instant they are released. This is a toy, not a safety
+stop; the rig has none.
 
 ### Midnight
 
 At 00:00:00 on 1 January 2027, by the Mac's clock in its local time, and for one minute
 *(default)*: all heads white, open gobo, full brightness, sweeping wide; the wash at full.
-Brightness does not follow the music, and the pad is ignored entirely, Select included.
+Brightness does not follow the music, and the pad is ignored entirely, B included.
 Afterwards the dance show resumes and the pad works again.
 
 A test trigger fires the same moment at a time given when the program starts, for
@@ -218,8 +234,8 @@ rehearsal.
 
 | Event | The show |
 |---|---|
-| Pad off, asleep or out of range | Goes idle after 60 seconds; automatic shows |
-| Pad receiver unplugged, or turned into another device | Same; reopened when it returns |
+| Pad off, asleep or out of range | Goes idle once nothing has come in for a while; automatic shows |
+| Pad receiver unplugged, or switched to its other identity | Idle at once; reopened under either identity when it returns |
 | Ear's input gone or silent | Steady low brightness; show type stays |
 | DMX widget unplugged | Logged and retried; the heads hold their last look |
 | Program restarted | Runs at once; no memory of the children's choices |
@@ -241,8 +257,9 @@ rehearsal.
   publish their newest snapshot; the show reads the snapshots once per frame and takes them
   as arguments. Nothing that can block runs on the frame loop.
 - **A press is a counter, not a flag**, so a press shorter than a frame is still seen.
-- **A snapshot carries the time it was taken**, so an input that has gone quiet is a stale
-  snapshot, and the show decides what stale means.
+- **The ear's snapshot carries the time it was taken**, so an ear that has gone quiet is a
+  stale snapshot, and the show decides what stale means. The pad's needs no time: the thumb
+  republishes it several times a second, and takes it idle itself when nothing comes in.
 - **A fault that can go away by itself is soft:** an unplugged widget, receiver or audio
   device is logged, retried with backoff, and costs only what it provides. The program never
   exits over one.
