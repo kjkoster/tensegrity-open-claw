@@ -2,24 +2,31 @@
 //! as [`AudioFeatures`].
 //!
 //! Capture (`capture`) reads the system's default input through cpal and cuts it into mono
-//! blocks; per-block feature extraction (`pipeline`, with its DSP building blocks in `dsp` and
-//! the tempo in `tempo`) turns each into a fresh `AudioFeatures`. That snapshot is the
-//! contract between the ear and its listener: one `Copy` struct across a latest-value seam.
-//! The ear never waits on the listener, and the listener never waits on the ear.
+//! blocks; per-block feature extraction (`pipeline`, with its DSP building blocks in `dsp`,
+//! the tempo in `tempo` and new sections in `sections`) turns each into a fresh
+//! `AudioFeatures`. That snapshot is the contract between the ear and its listener: one
+//! `Copy` struct across a latest-value seam. The ear never waits on the listener, and the
+//! listener never waits on the ear.
 //!
 //! Back from `last-version-with-ear`, where it lived in `cortex` and captured through ALSA.
 //! Its loudness and onsets are as they were there; its tone, onset rate and tempo come back
 //! from before commit `9742bf4`, which removed them as unused, without the FFT statistics
-//! nothing here uses. The capture is new, and portable.
+//! nothing here uses. Sections, and lining the beat up with what is heard, are new; so is
+//! the capture, which is portable.
 
 mod capture;
 mod config;
 mod dsp;
 mod pipeline;
+mod sections;
 mod tempo;
 
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+
+/// How many beats into a new section the ear hears it: the section started this many beats
+/// before `section_count` went up.
+pub const SECTION_HEARD_AFTER_BEATS: u64 = config::SECTION_RECENT_BEATS as u64;
 
 /// Starts the ear on its own thread, listening to the system's default input, and returns
 /// what it hears.
@@ -79,6 +86,9 @@ pub struct AudioFeatures {
     pub beat_phase: f32,
     /// Beats since the input was opened, a counter like `onset_count`.
     pub beat_count: u64,
+    /// New sections heard since the input was opened, a counter: a drop, a breakdown, a new
+    /// part. Heard a couple of beats in; a new section starts on a downbeat.
+    pub section_count: u64,
     pub noise_floor: f32,
     /// The slow loudness reference: rises quickly to peaks, decays over half a minute.
     pub agc_ref: f32,

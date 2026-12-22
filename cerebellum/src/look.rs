@@ -35,11 +35,10 @@ use thumb::Pad;
 
 /// The brightness while the ear has nothing fresh, as a fraction of the dimmer's lit band.
 const STALE_BRIGHTNESS: f64 = 0.1;
-/// How far a drifting head goes either side of the middle, as a fraction of the whole travel.
+/// How far a wild head goes either side of the middle, as a fraction of the whole travel.
 const PAN_REACH: f64 = 0.25;
 const TILT_REACH: f64 = 0.25;
-/// How fast a head drifts, and goes wild while A is held, in travel per second.
-const DRIFT_SPEED: f64 = 0.02;
+/// How fast a head goes wild while A is held, in travel per second.
 const WILD_SPEED: f64 = 0.3;
 /// How far from straight out the sticks take the spot, and how fast, in units of the distance
 /// to the plane: as far as a drifting head tilts, 45°; the left stick four times as fast as
@@ -49,8 +48,14 @@ const STICK_SPEED: f64 = 1.2;
 const FOUR_WAY_SPEED: f64 = 4.8;
 /// Within this of straight out, a spot is reached by tilt alone.
 const NEAR_STRAIGHT_OUT: f64 = 0.05;
-/// Motor speed 0 is the motors' fastest, so they follow the aim as it is sent, frame by frame.
-const MOTOR_SPEED: u8 = 0;
+/// What the motor speed channel does, in degrees a second at its fastest, 0, and its slowest,
+/// 255, and evenly in between on a log scale. All three are guesses, not measurements: time a
+/// pan sweep at a few values and put the truth here.
+const FASTEST_DEG_S: f64 = 360.0;
+const SLOWEST_DEG_S: f64 = 4.0;
+/// The motors' fastest, for when the aim is streamed frame by frame: the children's control,
+/// and A's wild paths.
+const FASTEST: u8 = 0;
 
 /// Where one head points, as a fraction of its pan and tilt travel, and where it drifts to.
 #[derive(Clone, Copy)]
@@ -101,6 +106,9 @@ pub struct Look {
     music_after: Option<u64>,
     /// Where the control has each head.
     aims: [Aim; HEADS.len()],
+    /// Each head's motor speed: the motors take a head to its aim, at this speed, when the
+    /// music sets the aim as a target; the fastest when the aim is streamed.
+    motors: [u8; HEADS.len()],
     /// Where each head is on its wild path, while A is held and until it is back.
     wild: Option<[Aim; HEADS.len()]>,
     control: Control,
@@ -124,6 +132,7 @@ impl Look {
             music: Music::new(),
             music_after: None,
             aims: [Aim { pan: 0.5, tilt: 0.5, towards: (0.5, 0.5) }; HEADS.len()],
+            motors: [FASTEST; HEADS.len()],
             wild: None,
             control: Control::Automatic,
             colour: 0,
@@ -131,7 +140,9 @@ impl Look {
             seen: Pad::default(),
             random: since_epoch.as_nanos() as u64 | 1,
         };
-        look.scatter();
+        for i in 0..HEADS.len() {
+            look.aims[i].towards = look.somewhere();
+        }
         look
     }
 
@@ -161,10 +172,7 @@ impl Look {
         if control != self.control {
             eprintln!("look: {control:?}");
             match control {
-                Control::Automatic => {
-                    self.scatter();
-                    self.music_after = Some(asked.phrase);
-                }
+                Control::Automatic => self.music_after = Some(asked.phrase),
                 Control::Synchronous => self.converge(),
                 Control::Mirror => self.split(false),
                 Control::Opposites => self.split(true),
@@ -186,20 +194,32 @@ impl Look {
                 // The children start from white and open next time.
                 (self.colour, self.gobo) = (0, 0);
             }
-            match asked.movement {
-                Movement::Drift => self.drift(dt),
-                Movement::Spots(spots) => {
-                    for (aim, spot) in self.aims.iter_mut().zip(spots) {
-                        *aim = aimed_at(spot, *aim);
-                    }
+            // A new target is set once, with the motor speed that gets the head there in the
+            // time asked; between targets the motors do the moving, not the frames.
+            for i in 0..self.aims.len() {
+                let from = self.aims[i];
+                let to = match asked.movement {
+                    Movement::Aims(aims) => Aim { pan: aims[i].0, tilt: aims[i].1, towards: from.towards },
+                    Movement::Spots(spots) => aimed_at(spots[i], from),
+                };
+                if (to.pan, to.tilt) != (from.pan, from.tilt) {
+                    let degrees = ((to.pan - from.pan) * head::PAN_TRAVEL)
+                        .abs()
+                        .max(((to.tilt - from.tilt) * head::TILT_TRAVEL).abs());
+                    self.motors[i] = motor_speed(degrees / asked.travel_s);
+                    self.aims[i] = to;
                 }
             }
         }
         let music_has_heads = self.control == Control::Automatic && self.music_after.is_none();
+        if !music_has_heads {
+            self.motors = [FASTEST; HEADS.len()];
+        }
         self.wild(dt, pad.active && pad.a);
         self.seen = pad;
         // What the heads show: the wild path while there is one, else where the control has them.
         let shown = self.wild.unwrap_or(self.aims);
+        let motors = if self.wild.is_some() { [FASTEST; HEADS.len()] } else { self.motors };
 
         // Blackout wins over full.
         let level = if pad.active && pad.b {
@@ -241,7 +261,7 @@ impl Look {
             gobo_wheel.set(frame, gobo_band.min);
             shutter.set(frame, strobe::SHUTTER_OPEN.min);
             dimmer_channel.set(frame, level);
-            motor_speed.set(frame, MOTOR_SPEED);
+            motor_speed.set(frame, motors[i]);
             automatic.set(frame, automatic_mode::OTHER_CHANNELS_FUNCTION.min);
             reset_channel.set(frame, reset::NO_FUNCTION.min);
             strips.set(frame, light_strips::OFF.min);
@@ -272,13 +292,6 @@ impl Look {
         }
     }
 
-    /// Gives each head somewhere new of its own to drift to, from where the stick left it.
-    fn scatter(&mut self) {
-        for i in 0..self.aims.len() {
-            self.aims[i].towards = self.somewhere();
-        }
-    }
-
     /// Moves every head's spot the way the sticks point, each at its own speed, within reach;
     /// heads 2 and 4 left for right in mirror, up for down in opposites.
     fn steer(&mut self, dt: f64, pad: Pad) {
@@ -298,17 +311,6 @@ impl Look {
             let out = x.hypot(y);
             let (x, y) = if out > SPOT_REACH { (x / out * SPOT_REACH, y / out * SPOT_REACH) } else { (x, y) };
             *aim = aimed_at((x, y), *aim);
-        }
-    }
-
-    /// Moves each head towards where it drifts to, and picks somewhere new once it is there.
-    fn drift(&mut self, dt: f64) {
-        let step = DRIFT_SPEED * dt;
-        for i in 0..self.aims.len() {
-            let towards = self.aims[i].towards;
-            if approach(&mut self.aims[i], towards, step) {
-                self.aims[i].towards = self.somewhere();
-            }
         }
     }
 
@@ -384,6 +386,20 @@ fn stepped(index: usize, count: usize, forward_was: u64, forward: u64, back_was:
     let count = i128::try_from(count).expect("look: a wheel with too many bands");
     let index = i128::try_from(index).expect("look: an index too large");
     usize::try_from((index + steps).rem_euclid(count)).expect("look: a wheel position out of range")
+}
+
+/// The motor speed channel's value for motors that move at `deg_s` degrees a second, as near as
+/// the channel goes.
+fn motor_speed(deg_s: f64) -> u8 {
+    assert!(deg_s.is_finite() && deg_s >= 0.0, "look: a move at {deg_s}° a second");
+    if deg_s >= FASTEST_DEG_S {
+        return 0;
+    }
+    if deg_s <= SLOWEST_DEG_S {
+        return 255;
+    }
+    let along = (deg_s / FASTEST_DEG_S).ln() / (SLOWEST_DEG_S / FASTEST_DEG_S).ln();
+    (along * 255.0).round() as u8
 }
 
 /// Moves `aim` up to `step` straight towards `to`, in pan and tilt; whether it got there.

@@ -113,7 +113,7 @@ when the program starts:
 | Input | When | Hears |
 |---|---|---|
 | The Mac's internal microphone | From the first build | The room: speakers and voices alike |
-| The virtual audio device | The last build | Exactly what Spotify plays |
+| The virtual audio device | From the direct feed's build on | Exactly what Spotify plays |
 
 Either way the ear hands the show the same things:
 
@@ -208,10 +208,19 @@ silence the mood stays. Tone is not a mood of its own: it shades the colours wit
 
 **Time is counted in beats.** Beats make bars of four, and bars make phrases of eight
 *(default)*. Everything that changes, changes on a beat, and the larger changes on the
-first beat of a phrase, so the show turns with the music's own sections. Where the ear is
-not sure of the tempo, the show keeps counting at the last sure tempo, or a slow one of its
-own if it never had one, and changes on that instead; nothing waits for a beat that does
-not come.
+first beat of a phrase. Where the ear is not sure of the tempo, the show keeps counting at
+the last sure tempo, or a slow one of its own if it never had one, and changes on that
+instead; nothing waits for a beat that does not come.
+
+**The music's own sections set the phrase.** The ear hears where the beat is, but not which
+beat starts a bar: kicks on every beat sound alike. What it does hear is a new section, a
+drop or a breakdown, as the last couple of beats sounding unlike the ones before, in
+loudness, punch or brightness. A new section starts a new phrase where it started, so the
+show's bars and phrases line up with the music's from then on, and its larger changes land
+on the music's.
+
+**Moves are sent early.** The ear, the widget and the motors each take a moment between a
+beat in the room and a head moving to it, so each move is sent that much before its beat.
 
 **A change of mood** takes effect at the next phrase, never in the middle of one.
 
@@ -222,14 +231,22 @@ A figure takes a whole number of bars, so faster music moves the heads faster, a
 heads come round on the phrase. The three ways the children can move the heads, alike,
 mirrored and opposite, are the show's too.
 
-- **Calm:** the heads drift, each on its own, slowly, a figure taking several phrases. The
-  motors are loud, so calm barely moves them.
+**The motors do the moving.** A figure is given to the heads as targets on the beat, each
+held until the next, with the motor speed that gets the head there in the time it has; the
+head's own motor control makes the motion between. Streamed frame by frame, a slow move
+stutters. Only the children's steering and A's wild paths stream, at the motors' fastest.
+
+- **Calm:** the heads drift, each on its own, to somewhere new every couple of bars, gliding
+  slowly the whole way, and taking their turns. The motors are loud, so calm barely moves
+  them.
 - **Groove:** smooth figures, circles, figures of eight and wide sweeps, one round per
-  phrase or half-phrase, alike or mirrored. A new figure or a new way of moving them
-  together every few phrases.
+  phrase or half-phrase, alike or mirrored, as a target every beat. Each is reached early in
+  its beat and held a moment, so the beat shows in the movement. A new figure or a new way of
+  moving them together every few phrases.
 - **Dance:** the heads step from spot to spot on the beat, rather than glide, in pairs,
-  mirrored or opposite; a strong onset may add a step of its own. A new pattern every
-  phrase or two.
+  mirrored or opposite: back and forth within a bar, and across the square into its first
+  beat, so the downbeat is the big move. On fast music, on beats 1 and 3 only. A new
+  pattern every phrase or two.
 
 #### Colour
 

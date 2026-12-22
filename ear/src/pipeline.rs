@@ -2,6 +2,7 @@
 //! thread, once per block.
 
 use super::dsp::{AgcRef, Biquad, EnvFollower, NoiseFloor, OnePole, OnsetDetector};
+use super::sections::Sections;
 use super::tempo::Tempo;
 use super::AudioFeatures;
 use crate::config as cfg;
@@ -28,6 +29,11 @@ pub struct FeaturePipeline {
     env_fast: EnvFollower, // onset detector input, not blunted by display smoothing
     env_low: EnvFollower,
     env_high: EnvFollower,
+    /// The low band at the onset envelope's times: kicks, for where the beat falls. Not
+    /// `env_low`, whose release holds it up through a bass line, so the next kick would
+    /// barely rise above it.
+    env_kick: EnvFollower,
+    kick_prev: f32,
     // noise floor and AGC
     floor: NoiseFloor,
     agc: AgcRef,
@@ -41,6 +47,10 @@ pub struct FeaturePipeline {
     tone: OnePole,
     tone_now: f32,
     tempo: Tempo,
+    sections: Sections,
+    /// The beat count as last seen, so a beat coming round is seen; and the sections heard.
+    beats_seen: u64,
+    section_count: u64,
     /// Seconds of input processed, for the onset rate's window.
     clock_s: f64,
     // state machine
@@ -63,6 +73,8 @@ impl FeaturePipeline {
             env_fast: EnvFollower::new(cfg::ONSET_ENV_ATTACK_S, cfg::ONSET_ENV_RELEASE_S, rate),
             env_low: EnvFollower::new(cfg::ENV_ATTACK_S, cfg::ENV_RELEASE_S, rate),
             env_high: EnvFollower::new(cfg::ENV_ATTACK_S, cfg::ENV_RELEASE_S, rate),
+            env_kick: EnvFollower::new(cfg::ONSET_ENV_ATTACK_S, cfg::ONSET_ENV_RELEASE_S, rate),
+            kick_prev: 0.0,
             floor: NoiseFloor::new(cfg::FLOOR_WINDOW_S, cfg::FLOOR_SUBWINDOWS, block_rate),
             agc: AgcRef::new(cfg::AGC_RISE_S, cfg::AGC_FALL_S, block_rate, cfg::AGC_MIN_REF),
             onsets: OnsetDetector::new(
@@ -78,6 +90,9 @@ impl FeaturePipeline {
             tone: OnePole::new(cfg::TONE_S, block_rate),
             tone_now: 0.0,
             tempo: Tempo::new(block_rate),
+            sections: Sections::new(),
+            beats_seen: 0,
+            section_count: 0,
             clock_s: 0.0,
             state: State::Silence,
             above_s: 0.0,
@@ -98,7 +113,9 @@ impl FeaturePipeline {
             let x = self.hpf.process(sample);
             self.env_broad.process(x);
             self.env_fast.process(x);
-            self.env_low.process(self.lp_low.process(x));
+            let low = self.lp_low.process(x);
+            self.env_low.process(low);
+            self.env_kick.process(low);
             self.env_high.process(self.hp_high.process(x));
         }
         let eb = self.env_broad.value();
@@ -148,6 +165,7 @@ impl FeaturePipeline {
                     self.below_s = 0.0;
                     // Music after silence is taken to be a new track.
                     self.tempo.restart();
+                    self.sections.restart();
                     eprintln!("ear: state SILENCE → MUSIC");
                 }
             }
@@ -172,7 +190,21 @@ impl FeaturePipeline {
         };
         self.music_amount += (target - self.music_amount).clamp(-slew, slew);
 
-        let tempo = self.tempo.update(onset_strength, dt, self.state == State::Music);
+        // A kick's strength the way an onset's is: the low band's rise, against the AGC's level.
+        let kick_env = self.env_kick.value();
+        let kick_strength = ((kick_env - self.kick_prev).max(0.0) / agc_ref).min(4.0);
+        self.kick_prev = kick_env;
+        let tempo = self.tempo.update(onset_strength, kick_strength, onset, dt, self.state == State::Music);
+        // Sections are heard beat by beat while the ear hears music and has a tempo, sure or
+        // not: in a breakdown it is held, unsure, and the breakdown is a section too.
+        if self.state == State::Music && tempo.bpm > 0.0 {
+            let brightness = if el + eh > EPS { (eh - el) / (eh + el) } else { 0.0 };
+            self.sections.hear(energy, onset_strength, brightness);
+            if tempo.beats > self.beats_seen {
+                self.section_count = self.sections.beat();
+            }
+        }
+        self.beats_seen = tempo.beats;
 
         AudioFeatures {
             at: Instant::now(),
@@ -184,6 +216,7 @@ impl FeaturePipeline {
             tempo_confidence: tempo.confidence,
             beat_phase: tempo.phase,
             beat_count: tempo.beats,
+            section_count: self.section_count,
             onset_count: self.onset_count,
             music_amount: self.music_amount,
             music: self.state == State::Music,

@@ -201,7 +201,7 @@ fn run(
 fn status(features: &AudioFeatures) {
     eprintln!(
         "ear: status {} music={:.2} energy={:.2} lately={:.2} floor={:.4} agc_ref={:.4} \
-         onsets={} onset_rate={:.1}/s tone={:+.2} bpm={:.1} sure={:.2} beats={}",
+         onsets={} onset_rate={:.1}/s tone={:+.2} bpm={:.1} sure={:.2} beats={} sections={}",
         if features.music { "MUSIC" } else { "SILENCE" },
         features.music_amount,
         features.energy,
@@ -214,5 +214,6 @@ fn status(features: &AudioFeatures) {
         features.bpm,
         features.tempo_confidence,
         features.beat_count,
+        features.section_count,
     );
 }

@@ -520,8 +520,27 @@ The rig's microphone input: capture, feature extraction, and the `AudioFeatures`
 show — onsets, and how much of what it heard was music — which drove the washes' sparkle and
 the heads' dance. It drove the claw at ADE and was removed after it; that code is on
 `last-version-with-ear` (`cortex/src/ear/`, and `cortex/src/sparkle.rs` for the mapping).
-It is back as `ear/`, a crate of its own outside `cortex`: the same analysis, with its ALSA
-capture replaced by cpal, which runs on macOS and Linux alike, and without its telemetry.
+It is back as `ear/`, a crate of its own outside `cortex`, with its ALSA capture replaced by
+cpal, which runs on macOS and Linux alike, and without its telemetry. It listens to the
+system's default input: a microphone, or a virtual device that carries what the computer
+plays.
+
+**What it hears now.** Loudness, fast and lately; music or silence, with hysteresis; onsets
+and how many lately; tone, the high band's loudness against the low's; the tempo, how sure
+it is of it, where in the beat it is and a beat counter; and new sections. Tone, the onset
+rate and the tempo come back from before commit `9742bf4`, which removed them as unused;
+the FFT statistics that came with them do not, as nothing reads them. Anything that happens
+between two reads, an onset, a beat, a section, is a counter, not a flag.
+
+**The tempo** is the period at which the onset strength of the last few bars best repeats
+itself, refined between blocks, with half and double tempo folded towards the range dance
+music lives in. It is held, unsure, through a window with too few onsets to go by, a
+breakdown, and through silence; it jumps to a new one only once that has held for a while
+and the old one no longer fits. **The beat** is lined up on the low band alone, where the
+kicks are and the off-beat hi-hats are not, near where it already is, and only ever forwards,
+so each beat is counted once. **A section** is the last couple of beats sounding unlike the
+ones before, in loudness, punch and brightness together: the ear cannot tell which beat
+starts a bar, but a new section starts on one.
 
 It had no DMX channels, but it was part of the rig the way the face is — its own thread, its
 own state handed to the show, its own `ear/…` telemetry — so a dead interface showed as such

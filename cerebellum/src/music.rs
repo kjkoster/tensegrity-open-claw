@@ -48,6 +48,23 @@ const TONE_AVERAGE_S: f64 = 120.0;
 
 /// How far from straight out the figures take the spot, as the look's spots count it.
 const FIGURE_REACH: f64 = 0.6;
+/// How far a calm head wanders either side of the middle, as a fraction of its travel.
+const CALM_PAN_REACH: f64 = 0.25;
+const CALM_TILT_REACH: f64 = 0.25;
+/// A calm head is given somewhere new every this many beats, and glides there all that time;
+/// the heads take their turns, so they do not all set off at once.
+const CALM_BEATS: u64 = 2 * BEATS_PER_BAR;
+/// A dance step is to land within this much of a beat, and hold for the rest; a groove move
+/// within this much, so the heads rest a moment on each beat and the beat shows.
+const DANCE_STEP_BEATS: f64 = 0.25;
+const GROOVE_ARRIVE_BEATS: f64 = 0.6;
+/// Above this tempo, dance steps only on beats 1 and 3: quicker would blur, and wear the
+/// motors.
+const HALF_TIME_FROM_BPM: f64 = 135.0;
+/// How long before a beat the heads set off for it: what the ear, the widget and the motors
+/// take between a beat in the room and a head moving to it. A guess, not a measurement:
+/// film the heads with the music and set it so the moves land on the beat.
+const LEAD_S: f64 = 0.15;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mood {
@@ -72,11 +89,12 @@ enum Figure {
     Sweep,
 }
 
-/// What the heads should do this frame.
+/// Where each head is to go next. A target holds until the next beat it changes on; the head's
+/// motors take it there, at the speed `Asked::travel_s` calls for, not the frames.
 #[derive(Clone, Copy, Debug)]
 pub enum Movement {
-    /// Each head drifts on its own.
-    Drift,
+    /// Each head's aim, as fractions of its pan and tilt travel.
+    Aims([(f64, f64); HEADS.len()]),
     /// Each head's spot, as the look counts spots.
     Spots([(f64, f64); HEADS.len()]),
 }
@@ -85,6 +103,8 @@ pub enum Movement {
 #[derive(Clone, Copy, Debug)]
 pub struct Asked {
     pub movement: Movement,
+    /// How long a head should take to reach a new target, in seconds.
+    pub travel_s: f64,
     pub colours: [Capability; HEADS.len()],
     pub gobos: [Capability; HEADS.len()],
     /// The phrase being played, counted from the start; the look takes over on a new one.
@@ -108,9 +128,14 @@ pub struct Music {
     /// Steps through the mood's colours and gobos.
     colour: usize,
     gobo: usize,
-    /// The last phrase and beat that were acted on.
+    /// Where each head wanders to in calm.
+    calm: [(f64, f64); HEADS.len()],
+    /// The phrases played, the beat in the current one, and the last beat counted.
     phrase: u64,
+    in_phrase: u64,
     beat: u64,
+    /// The ear's section counter as last seen.
+    sections_seen: u64,
     /// The state of a xorshift generator.
     random: u64,
 }
@@ -133,8 +158,11 @@ impl Music {
             figure: Figure::Circle,
             colour: 0,
             gobo: 0,
+            calm: [(0.5, 0.5); HEADS.len()],
             phrase: 0,
+            in_phrase: 0,
             beat: 0,
+            sections_seen: 0,
             // Xorshift never leaves zero, so the seed may not be it.
             random: (since_epoch.as_nanos() as u64).rotate_left(17) | 1,
         }
@@ -159,17 +187,42 @@ impl Music {
             self.hear_tone(dt, f64::from(features.tone));
         }
 
-        let beat = self.beats.floor() as u64;
-        let phrase = beat / BEATS_PER_PHRASE;
-        if phrase > self.phrase {
-            self.phrase = phrase;
-            self.new_phrase(heard);
+        // A new section the ear heard starts a phrase where it started, a couple of beats ago:
+        // the show's bars line up with the music's from then on. The ear's counter starts
+        // again when its input is reopened.
+        if let Some(features) = heard {
+            if features.section_count < self.sections_seen {
+                self.sections_seen = features.section_count;
+            } else if features.section_count > self.sections_seen {
+                self.sections_seen = features.section_count;
+                eprintln!("music: a new section, a new phrase");
+                self.in_phrase = ear::SECTION_HEARD_AFTER_BEATS;
+                self.phrase += 1;
+                self.new_phrase(heard);
+            }
         }
-        if beat > self.beat {
-            self.beat = beat;
+
+        let beat = self.beats.floor() as u64;
+        while self.beat < beat {
+            self.beat += 1;
+            self.in_phrase += 1;
+            if self.in_phrase >= BEATS_PER_PHRASE {
+                self.in_phrase = 0;
+                self.phrase += 1;
+                self.new_phrase(heard);
+            }
             // Never on the same beat as a colour change, which comes on the first.
-            if beat % BEATS_PER_PHRASE == 2 && self.phrase % self.phrases_per_gobo() == 0 {
+            if self.in_phrase == 2 && self.phrase % self.phrases_per_gobo() == 0 {
                 self.gobo += 1;
+            }
+            // Each calm head on its own turn, two beats after the one before.
+            for i in 0..HEADS.len() {
+                if self.beat % CALM_BEATS == (2 * i as u64) % CALM_BEATS {
+                    self.calm[i] = (
+                        0.5 + CALM_PAN_REACH * (2.0 * self.unit() - 1.0),
+                        0.5 + CALM_TILT_REACH * (2.0 * self.unit() - 1.0),
+                    );
+                }
             }
         }
         self.asked()
@@ -243,8 +296,15 @@ impl Music {
         let partner = colours[(self.colour + colours.len() / 2) % colours.len()];
         let gobo = gobos[self.gobo % gobos.len()];
         let split = self.pairing != Pairing::Alike;
+        let beat_s = 60.0 / self.bpm;
+        let travel_s = match self.mood {
+            Mood::Calm => CALM_BEATS as f64 * beat_s,
+            Mood::Groove => GROOVE_ARRIVE_BEATS * beat_s,
+            Mood::Dance => DANCE_STEP_BEATS * beat_s,
+        };
         let mut asked = Asked {
             movement: self.movement(),
+            travel_s,
             colours: [colour; HEADS.len()],
             gobos: [gobo; HEADS.len()],
             phrase: self.phrase,
@@ -270,14 +330,20 @@ impl Music {
         }
     }
 
-    /// Where each head's spot goes now.
+    /// Where each head is to go next.
     fn movement(&self) -> Movement {
+        // The beat in the phrase the heads go for: the coming one once it is within the lead,
+        // so they set off early enough to land on it.
+        let lead = LEAD_S * self.bpm / 60.0;
+        let early = (self.beats.fract() + lead).floor() as u64;
+        let beat = (self.in_phrase + early) % BEATS_PER_PHRASE;
         let (x, y) = match self.mood {
-            Mood::Calm => return Movement::Drift,
+            Mood::Calm => return Movement::Aims(self.calm),
             Mood::Groove => {
-                // A circle or an eight takes a phrase, a sweep half of one.
+                // A circle or an eight takes a phrase, a sweep half of one. The target is where
+                // the figure will be at the next beat, reached early in the beat.
                 let cycle = if self.figure == Figure::Sweep { BEATS_PER_PHRASE / 2 } else { BEATS_PER_PHRASE };
-                let turn = TAU * (self.beats / cycle as f64).fract();
+                let turn = TAU * ((beat + 1) % cycle) as f64 / cycle as f64;
                 match self.figure {
                     Figure::Circle => (turn.cos(), turn.sin()),
                     Figure::Eight => (turn.sin(), (2.0 * turn).sin() / 2.0),
@@ -285,8 +351,12 @@ impl Music {
                 }
             }
             Mood::Dance => {
-                // A step to the next corner on every beat, round the square.
-                let corner = self.beats.floor() as u64 % 4;
+                // Back and forth between two corners within the bar, and across the square into
+                // its first beat, so the downbeat is the big move; above a tempo, on beats 1 and
+                // 3 only.
+                let (bar, in_bar) = (beat / BEATS_PER_BAR, (beat % BEATS_PER_BAR) as usize);
+                let step = if self.bpm > HALF_TIME_FROM_BPM { [0, 0, 1, 1][in_bar] } else { [0, 1, 0, 1][in_bar] };
+                let corner = (3 * bar + step) % 4;
                 [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)][corner as usize]
             }
         };
@@ -307,10 +377,19 @@ impl Music {
 
     /// A random index below `count`.
     fn pick(&mut self, count: usize) -> usize {
+        (self.next_random() % count as u64) as usize
+    }
+
+    /// A random number in 0..1.
+    fn unit(&mut self) -> f64 {
+        (self.next_random() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    fn next_random(&mut self) -> u64 {
         self.random ^= self.random << 13;
         self.random ^= self.random >> 7;
         self.random ^= self.random << 17;
-        (self.random % count as u64) as usize
+        self.random
     }
 }
 

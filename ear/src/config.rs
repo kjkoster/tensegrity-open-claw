@@ -69,13 +69,47 @@ pub const BPM_PREF_MIN: f32 = 90.0;
 pub const BPM_PREF_MAX: f32 = 150.0;
 pub const BPM_PREF_BIAS: f32 = 1.15;
 /// A new tempo within this of the current one is taken at once; further away, only if the
-/// ear is this sure of it, or once it has held for the time after.
+/// ear is this sure of it, or once it has held for the time after: long, since within a
+/// track the tempo seldom jumps, while a breakdown suggests all sorts of tempos for a while.
 pub const TEMPO_NEAR_BPM: f32 = 3.0;
 pub const TEMPO_SURE: f32 = 0.8;
-pub const TEMPO_PERSIST_S: f32 = 2.0;
+pub const TEMPO_PERSIST_S: f32 = 8.0;
+/// For this long after a track's first tempo, a jump need only hold this long: the first
+/// guess is often half or double, and there is no settled tempo yet to protect.
+pub const TEMPO_SETTLING_S: f32 = 10.0;
+pub const TEMPO_SETTLING_PERSIST_S: f32 = 2.0;
+/// How long somewhere away from the beat must catch clearly more before the beat moves there.
+pub const BEAT_PERSIST_S: f32 = 2.0;
+/// Even then, only if the current tempo no longer fits: if what is heard repeats at it less
+/// than this much as well as at the new one.
+pub const TEMPO_REPLACED_BELOW: f32 = 0.5;
+/// A window with fewer onsets than this part of the track's usual has no beat to go by: a
+/// breakdown suggests all sorts of tempos, and the beat that comes back after it is usually
+/// the one before. The tempo is held, unsure, until the onsets come back. Counted, not
+/// weighed: a held chord ripples the onset strength without ever making an onset. The usual
+/// is an average over the time after.
+pub const TEMPO_BEATLESS_BELOW: f32 = 0.5;
+pub const TEMPO_USUAL_S: f32 = 30.0;
 /// How much of the measured error in where the beat falls each estimate corrects: a beat is
 /// pulled into line over a few estimates, not jumped.
 pub const BEAT_PULL: f32 = 0.5;
+/// The beat is lined up with the onsets near where it already is, within this much of a beat
+/// either way. Off-beats repeat at the same tempo; the beat moves to somewhere else only once
+/// that catches this many times the onsets for `BEAT_PERSIST_S`.
+pub const BEAT_NEAR: f32 = 0.15;
+pub const BEAT_SWITCH: f32 = 1.5;
+
+// ── Sections ─────────────────────────────────────────────────────────────────
+/// A new section, a drop or a breakdown, is heard as the last few beats sounding unlike the
+/// ones before them: louder or quieter, punchier or softer, brighter or darker, by this much
+/// together. Loudness and punch count by their logarithm, so a doubling is a step of ln 2.
+pub const SECTION_RECENT_BEATS: usize = 2;
+pub const SECTION_BEFORE_BEATS: usize = 8;
+pub const SECTION_CHANGE: f32 = 0.6;
+/// No two sections closer than this, in beats: one change is heard once.
+pub const SECTION_MIN_BEATS: u64 = 8;
+/// Nor in a track's first beats, while the loudness reference is still finding its level.
+pub const SECTION_SETTLING_BEATS: u64 = 16;
 
 // ── Published features ───────────────────────────────────────────────────────
 /// Older snapshots are stale: what the ear heard then is no longer what the room sounds like.
