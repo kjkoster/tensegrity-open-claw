@@ -2,8 +2,7 @@
 
 **What this file is for.** The physical hardware we own, and the facts about each device
 itself: model, ratings, connectors, quirks, the settings that live in the device. How the
-system is set up and uses them is [`README.md`](README.md); one show's use is
-[`SHOW.md`](SHOW.md).
+system is set up and uses them is [`README.md`](README.md).
 
 On a Tensegrity / Kultlab project we test with our own fixtures and usually rent pro fixtures
 via Kultlab for the show; on a private project we are mostly limited to what is here. Soldering,

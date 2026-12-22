@@ -13,7 +13,7 @@ concerned it.
 
 | Build | Adds | Done when |
 |---|---|---|
-| 3 | The internal microphone, and loudness to the dimmers | A clap near the Mac flashes all four heads |
+| 3 | The ear back from `last-version-with-ear`, as a crate of its own outside `cortex`, its ALSA capture replaced by a portable one; the internal microphone, and loudness to the dimmers | A clap near the Mac flashes all four heads |
 | 4 | Spotify through the Focusrite; no code | A track plays through the speakers and the brightness follows it |
 | 5 | The wash, following the music | The room has a glow that breathes with the music |
 | 6 | The dance show | It runs an hour unattended without looking stuck |

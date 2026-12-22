@@ -7,8 +7,8 @@ show; the rest of the file assumes none. Fixtures are not components and have no
 It does not describe what the code currently does, nor fixture addressing, which lives in the
 QLC+ workspace.
 
-How to set the system up and operate it is [`README.md`](README.md); one show is
-[`SHOW.md`](SHOW.md); the hardware we own is [`OWNED-DEVICES.md`](OWNED-DEVICES.md).
+How to set the system up and operate it is [`README.md`](README.md); the hardware we own is
+[`OWNED-DEVICES.md`](OWNED-DEVICES.md).
 
 ---
 
@@ -274,6 +274,8 @@ reporting a healthy signal, which reads as a wiring fault and is not one. The pa
 | `cortex-build/` | the QLC+ ingest, the calendar's resolution, and the OSC addresses generated from `fixtures/`, a build-dependency of the rig crate, Memory and `cortex` |
 | `brain/` | the rig crate: the rig's patch, its show times, and its show |
 | `memory/` | Memory (§3.9), on `chaos-pi` |
+| `ear/` | the ear (§3.4): capture through cpal, and the features it hears; depends on nothing of the rig's |
+| `cerebellum/` | the New Year's party rig, on `riverrain` |
 
 **Beside the crates**: `stem/` holds Stem's daemon and its Python modules; `pi/chaos-pi/` is
 what `chaos-pi` runs that belongs to no crate, Memory's and GreptimeDB's units among it;
@@ -450,7 +452,7 @@ workspace patches them.
 
 | Component | In the code |
 |---|---|
-| the ear (§3.4) | no: `last-version-with-ear` |
+| the ear (§3.4) | `ear/`, a crate of its own, used by `cerebellum` |
 | the ball (§3.5) | no: `last-version-with-ball` |
 | the eyeball (§3.6) | no: `last-version-with-eyeball-for-pose-estimation`, `last-version-with-eyeball-for-group-detection` |
 | the retina (§3.6.1) | no: `last-version-with-retina` |
@@ -515,8 +517,10 @@ there is no rule for a face that has stopped reporting, and why it has no heartb
 
 The rig's microphone input: capture, feature extraction, and the `AudioFeatures` it handed the
 show — onsets, and how much of what it heard was music — which drove the washes' sparkle and
-the heads' dance. It drove the claw at ADE and was removed after it; the code is on
+the heads' dance. It drove the claw at ADE and was removed after it; that code is on
 `last-version-with-ear` (`cortex/src/ear/`, and `cortex/src/sparkle.rs` for the mapping).
+It is back as `ear/`, a crate of its own outside `cortex`: the same analysis, with its ALSA
+capture replaced by cpal, which runs on macOS and Linux alike, and without its telemetry.
 
 It had no DMX channels, but it was part of the rig the way the face is — its own thread, its
 own state handed to the show, its own `ear/…` telemetry — so a dead interface showed as such

@@ -1,19 +1,17 @@
-//! Cerebellum: the New Year's party show, on `riverrain`. What it does is `SHOW.md`.
-//!
-//! So far: the patch it was built with, logged at start, and one look, sent through the DMX
-//! widget.
+//! Cerebellum: the New Year's party show, on `riverrain`. It logs the patch it was built with
+//! at start, and sends one look whose brightness follows the room's loudness, heard through the
+//! system's default input, through the DMX widget.
 
 use latest::Latest;
 use patch::SLOTS;
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod dmx_piggy;
 mod latest;
 mod look;
-mod widget;
 
-// `patch`, generated from clockwork.qxw and fixtures/ by build.rs. Much of it is for the show
-// still to be written.
+// `patch`, generated from clockwork.qxw and fixtures/ by build.rs. The look uses only part of it.
 #[allow(dead_code)]
 mod patch {
     include!(concat!(env!("OUT_DIR"), "/patch.rs"));
@@ -34,14 +32,15 @@ fn main() {
 
     let period = Duration::from_micros(1_000_000 / FRAME_RATE_HZ);
     let frames = Latest::new([0u8; SLOTS]);
-    widget::spawn(frames.clone(), period);
+    dmx_piggy::spawn(frames.clone(), period);
+    let heard = ear::spawn();
 
     // The frame loop: every slot not filled stays at zero.
     let started = Instant::now();
     let mut next = started;
     loop {
         let mut frame = [0u8; SLOTS];
-        look::fill(&mut frame, started.elapsed().as_secs_f64());
+        look::fill(&mut frame, started.elapsed().as_secs_f64(), heard.fresh());
         frames.publish(frame);
         next += period;
         match next.checked_duration_since(Instant::now()) {

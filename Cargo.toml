@@ -1,5 +1,5 @@
 [workspace]
-members  = ["brain", "cerebellum", "cortex", "cortex-build", "memory", "stem"]
+members  = ["brain", "cerebellum", "cortex", "cortex-build", "ear", "memory", "stem"]
 # The DMX widget's crate, a local copy with a workspace of its own; cerebellum uses it by path.
 exclude  = ["dmx-piggy"]
 resolver = "3"

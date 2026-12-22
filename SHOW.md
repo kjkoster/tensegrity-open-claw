@@ -252,7 +252,9 @@ rehearsal.
   patch is `clockwork.qxw`, the workspace the brain reads too. The existing sculpture rig is
   not changed.
 
-Earlier work in the repository that can be reused, each on a git tag: sound capture and
-loudness features on `last-version-with-ear` (written for Linux's ALSA, so the capture
-needs a macOS counterpart), and moving-head aiming with the reading of QLC+ scenes as poses
-on `last-version-with-mouth`.
+- **The ear comes back from `last-version-with-ear` as a crate of its own**, `ear/`, beside
+  `cerebellum` and outside `cortex`, which it no longer belongs to. Its analysis returns as it
+  was; its capture, written for Linux's ALSA, is replaced by a portable one.
+
+Earlier work in the repository that can be reused, on a git tag: moving-head aiming with the
+reading of QLC+ scenes as poses on `last-version-with-mouth`.

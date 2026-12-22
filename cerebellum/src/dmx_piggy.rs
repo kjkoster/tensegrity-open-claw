@@ -44,12 +44,12 @@ const USB_IN_TIMEOUT: Duration = Duration::from_millis(100);
 
 type Failure = Box<dyn Error + Send + Sync>;
 
-/// Starts the widget's thread, sending whatever `frames` holds last, `period` apart.
+/// Starts the dmx-piggy thread, sending whatever `frames` holds last, `period` apart.
 pub fn spawn(frames: Latest<[u8; SLOTS]>, period: Duration) {
     thread::Builder::new()
-        .name("widget".into())
+        .name("dmx-piggy".into())
         .spawn(move || run(&frames, period))
-        .expect("cannot start the widget thread");
+        .expect("cannot start the dmx-piggy thread");
 }
 
 fn run(frames: &Latest<[u8; SLOTS]>, period: Duration) -> ! {
@@ -57,9 +57,9 @@ fn run(frames: &Latest<[u8; SLOTS]>, period: Duration) -> ! {
         let host = wait_for_widget();
         match stream(host, frames, period) {
             Ok(never) => match never {},
-            Err(e) if !widget_present() => eprintln!("widget: unplugged ({e}); waiting for it"),
+            Err(e) if !widget_present() => eprintln!("dmx-piggy: unplugged ({e}); waiting for it"),
             Err(e) => {
-                eprintln!("widget: {e}; trying again in {}s", RETRY_AFTER.as_secs());
+                eprintln!("dmx-piggy: {e}; trying again in {}s", RETRY_AFTER.as_secs());
                 thread::sleep(RETRY_AFTER);
             }
         }
@@ -74,19 +74,19 @@ fn stream(
 ) -> Result<Infallible, Failure> {
     match block_on(device::probe(&mut host)).map_err(|e| failure("probing", e))? {
         State::Unloaded => {
-            eprintln!("widget: bootloader; uploading the firmware");
+            eprintln!("dmx-piggy: bootloader; uploading the firmware");
             block_on(dmx_piggy::upload(&mut host, FIRMWARE)).map_err(|e| failure("uploading", e))?;
             // It drops off the bus and comes back as the loaded product.
             host = wait_for_pid(PID_LOADED)?;
         }
-        State::Loaded => eprintln!("widget: firmware already loaded"),
+        State::Loaded => eprintln!("dmx-piggy: firmware already loaded"),
         other => return Err(format!("unexpected state {other:?}").into()),
     }
 
     let mut widget = Widget::new(host);
     // It boots idle and drives nothing until told to transmit.
     block_on(widget.start()).map_err(|e| failure("entering transmit mode", e))?;
-    eprintln!("widget: sending");
+    eprintln!("dmx-piggy: sending");
 
     let mut universe = Universe::new();
     let mut next = Instant::now();
@@ -97,7 +97,7 @@ fn stream(
         match next.checked_duration_since(Instant::now()) {
             Some(wait) => thread::sleep(wait),
             None => {
-                eprintln!("widget: {:?} behind; counting again from now", next.elapsed());
+                eprintln!("dmx-piggy: {:?} behind; counting again from now", next.elapsed());
                 next = Instant::now();
             }
         }
@@ -117,21 +117,21 @@ fn wait_for_widget() -> Host {
         for pid in [PID_UNLOADED, PID_LOADED] {
             match Host::try_open(pid) {
                 Ok(Some(host)) => {
-                    eprintln!("widget: found ({VID:#06x}:{pid:#06x})");
+                    eprintln!("dmx-piggy: found ({VID:#06x}:{pid:#06x})");
                     return host;
                 }
                 Ok(None) => {}
                 Err(e) => {
                     let complaint = e.to_string();
                     if last_complaint.as_ref() != Some(&complaint) {
-                        eprintln!("widget: cannot open it: {complaint}");
+                        eprintln!("dmx-piggy: cannot open it: {complaint}");
                         last_complaint = Some(complaint);
                     }
                 }
             }
         }
         if !announced {
-            eprintln!("widget: waiting for it on the USB bus");
+            eprintln!("dmx-piggy: waiting for it on the USB bus");
             announced = true;
         }
         thread::sleep(DEVICE_POLL);
@@ -163,7 +163,7 @@ fn widget_present() -> bool {
         Ok(mut devices) => devices
             .any(|d| d.vendor_id() == VID && matches!(d.product_id(), PID_UNLOADED | PID_LOADED)),
         Err(e) => {
-            eprintln!("widget: cannot list the USB devices: {e}");
+            eprintln!("dmx-piggy: cannot list the USB devices: {e}");
             true
         }
     }
@@ -175,7 +175,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
     let mut cx = Context::from_waker(Waker::noop());
     match pin!(future).poll(&mut cx) {
         Poll::Ready(output) => output,
-        Poll::Pending => panic!("widget: a transfer pended, and the transport only blocks"),
+        Poll::Pending => panic!("dmx-piggy: a transfer pended, and the transport only blocks"),
     }
 }
 

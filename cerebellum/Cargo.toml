@@ -9,7 +9,9 @@ version      = "0.1.0"
 roxmltree = "0.21.3"
 
 [dependencies]
-# The DMX widget's driver, from the local copy until it is published; see TODO.md.
+# What the room sounds like.
+ear       = { path = "../ear" }
+# The DMX widget's driver, from the local copy.
 dmx-piggy = { path = "../dmx-piggy" }
 # The USB host stack the widget's transport runs on, on macOS as on Linux.
 nusb      = "0.2.9"

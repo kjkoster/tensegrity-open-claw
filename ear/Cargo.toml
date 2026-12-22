@@ -1,0 +1,11 @@
+[package]
+edition      = "2024"
+name         = "ear"
+rust-version = "1.100"
+version      = "0.1.0"
+
+# The ear: listens to an audio input on its own thread and hands what it hears to whoever
+# asks. Depends on nothing of the rig's, so any rig can use it.
+[dependencies]
+# Audio capture on each system's own API: CoreAudio on macOS, ALSA on Linux.
+cpal = "0.18.2"
