@@ -14,7 +14,7 @@ deleted from this file, and so is anything that only concerned it.
 |---|---|---|
 | 3 | The pad: blackout on B, active and idle, the left stick steering the heads; idle heads drift | In each of the pad's three modes, holding B blacks out the room and the left stick points the beams; left alone, the pad goes idle and the heads drift |
 | 4 | The triggers: colour and gobo | Every colour and gobo can be reached from the pad; the look takes them back when the pad goes idle |
-| 5 | Y, A and X: poses | Three buttons give three clearly different looks |
+| 5 | A: the heads go wild | Holding A sends each head fast on its own random way, and on release they come back under the pad's control |
 | 6 | Spotify through the Focusrite; no code | A track plays through the speakers and the brightness follows it |
 | 7 | The wash, following the music | The room has a glow that breathes with the music |
 | 8 | The dance show | It runs an hour unattended without looking stuck |

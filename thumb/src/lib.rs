@@ -7,13 +7,14 @@
 //!
 //! It logs each button's press and release, read from its pressure where it has one; the two
 //! sticks, raw and centred, whenever one moves; and every other axis as it moves between low,
-//! middle and high. What the show uses it does not log: B, the stick clicks, the 4-way stick,
-//! the left stick and the triggers. Each goes by the name the pad's QLC+ input profile gives
+//! middle and high. What the show uses it does not log: A, B, X, Y, the stick clicks, the 4-way
+//! stick, the left stick and the triggers. Each goes by the name the pad's QLC+ input profile gives
 //! it; a control the profile does not name, and any bit of the report that is no control's, is
 //! logged as unknown.
 //!
 //! What the show needs of it is handed over as a [`Pad`]: whether the children are using the
-//! pad, what is held, which way the sticks point, and how often each trigger was pressed.
+//! pad, what is held, which way the sticks point, and how often each trigger, X and Y were
+//! pressed.
 //!
 //! A lost or failed receiver is logged and the thread goes back to waiting for it: losing the
 //! pad costs the children their controls, never the program.
@@ -48,6 +49,8 @@ pub struct Pad {
     pub b: bool,
     /// Whether either stick is clicked in and held.
     pub click: bool,
+    /// Whether A is held.
+    pub a: bool,
     /// Which way the left stick points, each -1, 0 or +1: right, and up, are +1.
     pub x: i8,
     pub y: i8,
@@ -60,6 +63,9 @@ pub struct Pad {
     pub left_trigger_2: u64,
     pub right_trigger_1: u64,
     pub right_trigger_2: u64,
+    /// How often the X and Y buttons have been pressed, the same way.
+    pub x_button: u64,
+    pub y_button: u64,
 }
 
 impl Pad {
@@ -70,6 +76,8 @@ impl Pad {
             left_trigger_2: self.left_trigger_2,
             right_trigger_1: self.right_trigger_1,
             right_trigger_2: self.right_trigger_2,
+            x_button: self.x_button,
+            y_button: self.y_button,
             ..Self::default()
         }
     }
@@ -476,7 +484,9 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
         .map(|name| named(&names, identity, name));
     // What the show uses is not logged as it moves: it would drown out everything else. The
     // hat switch is the 4-way stick too.
-    let mut used = vec![b, clicks[0], clicks[1], right, left, up, down, stick_x, stick_y];
+    let (x_button, y_button) = (named(&names, identity, "X"), named(&names, identity, "Y"));
+    let a = named(&names, identity, "A");
+    let mut used = vec![a, b, clicks[0], clicks[1], right, left, up, down, stick_x, stick_y, x_button, y_button];
     used.extend(triggers);
     let quiet: Vec<bool> = (0..identity.controls.len())
         .map(|c| used.contains(&c) || matches!(identity.controls[c].at, At::Hat(_)))
@@ -512,7 +522,8 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
             .map_err(|e| format!("reading: {e}"))?;
         if len == 0 {
             // Nothing new, but the pad may have gone inactive in the meantime.
-            let held = pad.b
+            let held = pad.a
+                || pad.b
                 || pad.click
                 || pad.x != 0
                 || pad.y != 0
@@ -641,15 +652,17 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
             eprintln!("thumb: {mode}: sticks: {}", values.join(", "));
         }
 
+        let a_held = held(identity, &pressed, report, a);
         let b_held = held(identity, &pressed, report, b);
         let click = clicks.iter().any(|&c| held(identity, &pressed, report, c));
         let is = |c| i8::from(held(identity, &pressed, report, c));
         let (four_way_x, four_way_y) = (is(right) - is(left), is(up) - is(down));
         let moved = (x, y) != (pad.x, pad.y);
         let pushed = x != 0 || y != 0 || four_way_x != 0 || four_way_y != 0;
-        let busy = (!first && (pressed_or_released || moved)) || b_held || click || pushed;
+        let busy = (!first && (pressed_or_released || moved)) || a_held || b_held || click || pushed;
         pad = Pad {
             active: activity.update(mode, now, busy),
+            a: a_held,
             b: b_held,
             click,
             x,
@@ -660,6 +673,8 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
             left_trigger_2: pad.left_trigger_2 + u64::from(pressed_now[triggers[1]]),
             right_trigger_1: pad.right_trigger_1 + u64::from(pressed_now[triggers[2]]),
             right_trigger_2: pad.right_trigger_2 + u64::from(pressed_now[triggers[3]]),
+            x_button: pad.x_button + u64::from(pressed_now[x_button]),
+            y_button: pad.y_button + u64::from(pressed_now[y_button]),
         };
         thumb.publish(pad);
         first = false;

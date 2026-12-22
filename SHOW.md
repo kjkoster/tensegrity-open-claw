@@ -158,7 +158,9 @@ thumb, `thumb/`.
 | Right trigger 1 / 2 | Next / previous gobo |
 | Left stick | Moves the heads |
 | 4-way stick | Moves the heads, faster |
-| Y, A, X, held | A pose each, while held |
+| X | Switches between all heads alike and mirrored |
+| Y | Switches between all heads alike and opposite |
+| A, held | Each head moves fast and at random while held |
 | Home, Select, right stick | Nothing |
 
 **Active and idle.** The pad is active from the moment any button is pressed or released or
@@ -190,18 +192,26 @@ gobos. The wash carries the room.
 
 While the pad is active:
 
-- **Colour and gobo** are what the triggers last set, on all four heads. Until a trigger is
+- **Alike, mirrored or opposite.** As the pad becomes active, every head does the same. X switches to
+  mirrored and back: heads 1 and 3 still do the same, while 2 and 4 snap to the mirror image
+  of their spot, left for right, move mirrored, and take the colour and gobo halfway round
+  each wheel from theirs. Y does the same with up for down: opposite. X and Y also switch
+  between mirrored and opposite, and pressing again the one that led there switches back to
+  alike, which snaps the heads together again.
+- **Colour and gobo** are what the triggers last set, on all four heads, or as above when
+  mirrored. Until a trigger is
   pressed, the show's own colour and gobo continue. The wash follows the heads' colour,
   using the colour the definition gives for that wheel position.
 - **The left stick and the 4-way stick** move the heads' spot the way they are pushed,
   sideways or up and down on the surface the heads face, not their pan and tilt; the 4-way
   stick faster. As the pad becomes active the heads snap together to the spot that is the
   least movement for them all, and the sticks take them from there. They move at a fixed
-  speed while a stick is held and stay where they are when it is let go. While the pad is active the show's own
-  movement pauses.
-- **Y, A and X** each snap the heads to a pose while held *(default: all to the ceiling
-  centre, a fan, crossed pairs)*. On release the heads return to where they were. Poses are
-  aimed by eye in the room.
+  speed while a stick is held and stay where they are when it is let go. While the pad is
+  active the show's own movement pauses. B and the stick clicks change only brightness;
+  movement, colour and gobo run on under them.
+- **A** overrides movement while held, as B overrides brightness: each head goes fast along
+  a random path of its own, while alike, mirrored or opposite and the sticks run on
+  underneath. On release each head comes back, as fast, to where those have it by then.
 
 When the pad goes idle, the automatic show takes back colour, gobo and movement, from
 wherever the children left the heads. Until the dance and calm shows exist, that movement is
@@ -249,8 +259,6 @@ rehearsal.
   fixture with a named field per channel. No address, channel offset or range boundary
   appears as a number in the show's code. A fact a definition lacks is measured and added
   to the definition.
-- **Poses live in the workspace too**, as QLC+ scenes: where a head points is a measurement
-  taken in the room, not a constant.
 - **What is written in code is what is a choice:** thresholds, speeds, durations, which
   colours and gobos the show uses.
 - **Inputs are state, handed in.** The ear and the pad each run on their own thread and
