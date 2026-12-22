@@ -1,0 +1,588 @@
+//! The thumb: the children's gamepad, on its own thread, reading the pad's receiver as HID,
+//! opened exclusively so that macOS's own game-controller handling, the Games app on Home
+//! among it, sees nothing of it.
+//!
+//! The receiver comes up as `PC/PS3/Android`, and holding Home six seconds turns it into an
+//! Xbox 360 pad until it loses power; either is opened, each read with its own report layout.
+//! It logs each button's press and release, read from its pressure where it has one; the two
+//! sticks, raw and centred, whenever one moves; and every other axis as it moves between low,
+//! middle and high. Each goes by the name the pad's QLC+ input profile gives it; a control the
+//! profile does not name, and any bit of the report that is no control's, is logged as
+//! unknown.
+//!
+//! A lost or failed receiver is logged and the thread goes back to waiting for it: losing the
+//! pad costs the children their controls, never the program.
+
+use hidapi::{HidApi, HidDevice};
+use std::convert::Infallible;
+use std::error::Error;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How often the receiver is looked for while it is not there.
+const DEVICE_POLL: Duration = Duration::from_millis(500);
+/// How long to wait after a failure before looking for the receiver again.
+const RETRY_AFTER: Duration = Duration::from_secs(2);
+/// How long one read waits for a report. Nothing in that time is not a fault: it is looked at
+/// again.
+const READ_TIMEOUT_MS: i32 = 1000;
+
+type Failure = Box<dyn Error + Send + Sync>;
+
+// The channels' names, generated from the pad's QLC+ input profile by build.rs.
+mod profile {
+    include!(concat!(env!("OUT_DIR"), "/profile.rs"));
+}
+
+/// One identity of the receiver: its input report, and the profile that names its controls.
+struct Identity {
+    name: &'static str,
+    /// What the log calls it, short.
+    mode: &'static str,
+    vid: u16,
+    pid: u16,
+    report_len: usize,
+    controls: &'static [Control],
+    /// Bits that are read from elsewhere because they cannot be trusted, as (byte, bit).
+    ignored: &'static [(usize, u8)],
+    /// The 4-way stick's pressure bytes, and the stick axes it moves as well: while it is
+    /// touched, a change in those axes is the 4-way stick's, not the stick's they belong to.
+    four_way: &'static [usize],
+    four_way_axes: &'static [At],
+    /// The two sticks' axes, logged raw and centred together whenever one changes, not by
+    /// level.
+    sticks: &'static [Stick],
+    /// Channel numbers, names, and whether each is a button.
+    profile: &'static [(usize, &'static str, bool)],
+}
+
+/// One control, as the report descriptor declares it.
+struct Control {
+    /// The descriptor's usage, which names the control where the profile does not.
+    usage: &'static str,
+    /// Its channel in the identity's profile, if it has one.
+    channel: Option<usize>,
+    at: At,
+}
+
+/// Where a control sits in the report.
+#[derive(Clone, Copy, PartialEq)]
+enum At {
+    /// One bit: a button.
+    Bit { byte: usize, bit: u8 },
+    /// A byte of how hard a button is pressed, from 0 to 255: a button.
+    Pressure(usize),
+    /// An unsigned byte: a stick resting in the middle, or an analog trigger resting low.
+    U8(usize),
+    /// A signed little-endian 16-bit value: a stick, resting in the middle.
+    I16(usize),
+    /// An unsigned little-endian 16-bit value from 0 to 1023.
+    U10(usize),
+    /// A hat switch in the low half of a byte: 0 to 7 clockwise from up, anything else centred.
+    Hat(usize),
+    /// A report header: a message type byte, which must be 0, and then a byte of the report's
+    /// length, which must be its length. No control.
+    Header(usize),
+}
+
+const fn button(usage: &'static str, channel: Option<usize>, byte: usize, bit: u8) -> Control {
+    Control { usage, channel, at: At::Bit { byte, bit } }
+}
+
+const fn axis(usage: &'static str, channel: Option<usize>, at: At) -> Control {
+    Control { usage, channel, at }
+}
+
+/// One stick axis, and where it was measured to be at full travel either way and at rest. An
+/// axis does not rest on one value: it wobbles, and on this pad right stick X rests somewhere
+/// else in each LED state and each session. So it rests in a band, which reads 0, and each side
+/// of the band is scaled to its own end: an axis whose rest is off centre still reads -1 at one
+/// end and +1 at the other.
+struct Stick {
+    at: At,
+    low: i32,
+    rest_from: i32,
+    rest_to: i32,
+    high: i32,
+}
+
+const fn stick(at: At, low: i32, rest_from: i32, rest_to: i32, high: i32) -> Stick {
+    assert!(low < rest_from && rest_from <= rest_to && rest_to < high, "a stick's band is out of order");
+    Stick { at, low, rest_from, rest_to, high }
+}
+
+/// How far beyond its resting band a centred stick still reads as at rest, so its wobble there
+/// neither moves anything nor fills the log.
+const STICK_DEAD_ZONE: f32 = 0.05;
+
+impl Stick {
+    /// The value centred and scaled, from -1 to +1, and 0 in the resting band and dead zone.
+    fn centred(&self, value: i32) -> f32 {
+        let centred = if value < self.rest_from {
+            (value - self.rest_from) as f32 / (self.rest_from - self.low) as f32
+        } else if value > self.rest_to {
+            (value - self.rest_to) as f32 / (self.high - self.rest_to) as f32
+        } else {
+            0.0
+        };
+        let centred = centred.clamp(-1.0, 1.0);
+        if centred.abs() < STICK_DEAD_ZONE { 0.0 } else { centred }
+    }
+}
+
+const fn pressure(usage: &'static str, channel: Option<usize>, byte: usize) -> Control {
+    Control { usage, channel, at: At::Pressure(byte) }
+}
+
+/// A pressure byte reads pressed from this value up, and released again below the lower one,
+/// so a half press does not flicker between the two.
+const PRESSED_FROM: u8 = 64;
+const RELEASED_BELOW: u8 = 32;
+
+/// How long after the 4-way stick is let go the axes it moves are still taken to be its: its
+/// pressure can reach zero a report or two before the axes return.
+const FOUR_WAY_SETTLE: Duration = Duration::from_millis(100);
+
+/// Plain HID, no report ID, 27 bytes: 13 buttons from bit 0 of byte 0; the hat switch in the
+/// low half of byte 2; the sticks' X, Y, Z and Rz in bytes 3 to 6; then 12 vendor bytes and
+/// four vendor 16-bit values from 0 to 1023. QLC+ numbers a HID device's axes first and its
+/// buttons after, each in report order, and sees neither the hat switch nor the vendor values.
+///
+/// Vendor bytes 0x24 to 0x2b are the pressure of buttons 1 to 8, and 0x20 to 0x23 that of the
+/// 4-way stick's right, left, up and down. Button bits chatter on this pad, B's from a touch on
+/// Home, while the pressure bytes stay clean, so a button with a pressure byte is read from it
+/// and its bit is ignored. Buttons 9 to 13 have none, and are read from their bits. In the
+/// LED 1 state the 4-way stick also moves X and Y.
+const PC_PS3_ANDROID: &[Control] = &[
+    axis("hat switch", None, At::Hat(2)),
+    pressure("4-way stick right", None, 7),
+    pressure("4-way stick left", None, 8),
+    pressure("4-way stick up", None, 9),
+    pressure("4-way stick down", None, 10),
+    axis("vendor 0x2c", None, At::U10(19)),
+    axis("vendor 0x2d", None, At::U10(21)),
+    axis("vendor 0x2e", None, At::U10(23)),
+    axis("vendor 0x2f", None, At::U10(25)),
+    axis("X", Some(0), At::U8(3)),
+    axis("Y", Some(1), At::U8(4)),
+    axis("Z", Some(2), At::U8(5)),
+    axis("Rz", Some(3), At::U8(6)),
+    pressure("button 1", Some(4), 11),
+    pressure("button 2", Some(5), 12),
+    pressure("button 3", Some(6), 13),
+    pressure("button 4", Some(7), 14),
+    pressure("button 5", Some(8), 15),
+    pressure("button 6", Some(9), 16),
+    pressure("button 7", Some(10), 17),
+    pressure("button 8", Some(11), 18),
+    button("button 9", Some(12), 1, 0),
+    button("button 10", Some(13), 1, 1),
+    button("button 11", Some(14), 1, 2),
+    button("button 12", Some(15), 1, 3),
+    button("button 13", Some(16), 1, 4),
+];
+
+/// As Apple's Xbox driver presents it, no report ID, 20 bytes: a two-byte header; buttons 12
+/// to 15, 9, 10, 7 and 8 in byte 2; buttons 5, 6 and 11, a gap, and buttons 1 to 4 in byte 3;
+/// the analog triggers Z and Rz in bytes 4 and 5; the sticks' X, Y, Rx and Ry as 16-bit values
+/// from byte 6; then six bytes of padding. Its profile numbers the axes first and the buttons
+/// after, each in report order, as QLC+ does for the other identity.
+const XBOX_360: &[Control] = &[
+    axis("report header", None, At::Header(0)),
+    axis("Z", Some(0), At::U8(4)),
+    axis("Rz", Some(1), At::U8(5)),
+    axis("X", Some(2), At::I16(6)),
+    axis("Y", Some(3), At::I16(8)),
+    axis("Rx", Some(4), At::I16(10)),
+    axis("Ry", Some(5), At::I16(12)),
+    button("button 12", Some(6), 2, 0),
+    button("button 13", Some(7), 2, 1),
+    button("button 14", Some(8), 2, 2),
+    button("button 15", Some(9), 2, 3),
+    button("button 9", Some(10), 2, 4),
+    button("button 10", Some(11), 2, 5),
+    button("button 7", Some(12), 2, 6),
+    button("button 8", Some(13), 2, 7),
+    button("button 5", Some(14), 3, 0),
+    button("button 6", Some(15), 3, 1),
+    button("button 11", Some(16), 3, 2),
+    button("button 1", Some(17), 3, 4),
+    button("button 2", Some(18), 3, 5),
+    button("button 3", Some(19), 3, 6),
+    button("button 4", Some(20), 3, 7),
+];
+
+const _: () = check(PC_PS3_ANDROID, profile::PC_PS3_ANDROID);
+const _: () = check(XBOX_360, profile::XBOX_360);
+
+/// Fails the build where the profile has a channel that is no control's, or calls a button a
+/// slider or a slider a button.
+const fn check(controls: &[Control], profile: &[(usize, &str, bool)]) {
+    let mut p = 0;
+    while p < profile.len() {
+        let (channel, _, button) = profile[p];
+        let mut found = false;
+        let mut c = 0;
+        while c < controls.len() {
+            if let Some(number) = controls[c].channel
+                && number == channel
+            {
+                let is_button = matches!(controls[c].at, At::Bit { .. } | At::Pressure(_));
+                assert!(is_button == button, "the profile calls a button a slider, or a slider a button");
+                found = true;
+            }
+            c += 1;
+        }
+        assert!(found, "the profile has a channel that is no control's");
+        p += 1;
+    }
+}
+
+const IDENTITIES: [Identity; 2] = [
+    Identity {
+        name: "PC/PS3/Android",
+        mode: "PS3",
+        vid: 0x2563,
+        pid: 0x0575,
+        report_len: 27,
+        controls: PC_PS3_ANDROID,
+        // Buttons 1 to 8, read from their pressure bytes.
+        ignored: &[(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7)],
+        four_way: &[7, 8, 9, 10],
+        four_way_axes: &[At::U8(3), At::U8(4)],
+        // As measured: the sticks rest at 128 with binary sticks and at 127 with analog ones.
+        // Right stick X rests at 128 with binary sticks, where it does not respond, and between
+        // 172 and 182 with analog ones, where it was never seen below 129: its left is lost.
+        sticks: &[
+            stick(At::U8(3), 0, 127, 128, 255),
+            stick(At::U8(4), 0, 127, 128, 255),
+            stick(At::U8(5), 0, 128, 184, 255),
+            stick(At::U8(6), 0, 127, 128, 255),
+        ],
+        profile: profile::PC_PS3_ANDROID,
+    },
+    Identity {
+        name: "XBOX 360 For Windows",
+        mode: "Xbox",
+        vid: 0x045e,
+        pid: 0x028e,
+        report_len: 20,
+        controls: XBOX_360,
+        ignored: &[],
+        four_way: &[],
+        four_way_axes: &[],
+        // As measured: left X rests at 0, the Ys at -256. Right stick X never goes below 0, and
+        // rested between 12032 and 16128 over the sessions measured.
+        sticks: &[
+            stick(At::I16(6), -32768, 0, 0, 32767),
+            stick(At::I16(8), -32768, -256, -256, 32767),
+            stick(At::I16(10), 0, 12000, 16200, 32767),
+            stick(At::I16(12), -32768, -256, -256, 32767),
+        ],
+        profile: profile::XBOX_360,
+    },
+];
+
+/// Where an axis is: an axis is logged as it moves from one to another, not on every value.
+#[derive(Clone, Copy, PartialEq)]
+enum Level {
+    Low,
+    Middle,
+    High,
+}
+
+impl Level {
+    fn word(self) -> &'static str {
+        match self {
+            Level::Low => "low",
+            Level::Middle => "middle",
+            Level::High => "high",
+        }
+    }
+}
+
+/// Starts the thumb on its own thread.
+pub fn spawn() {
+    thread::Builder::new()
+        .name("thumb".into())
+        .spawn(run)
+        .expect("cannot start the thumb thread");
+}
+
+fn run() -> ! {
+    // A HID layer that will not start cannot be waited out.
+    let mut api = HidApi::new().expect("thumb: cannot start the HID layer");
+    api.set_open_exclusive(true);
+    loop {
+        let (identity, device) = wait_for_pad(&mut api);
+        let Err(e) = follow(identity, &device);
+        drop(device);
+        eprintln!("thumb: {}: {e}; looking for it again in {}s", identity.mode, RETRY_AFTER.as_secs());
+        thread::sleep(RETRY_AFTER);
+    }
+}
+
+/// Reads the pad's reports and logs each change, until a read fails.
+fn follow(identity: &Identity, device: &HidDevice) -> Result<Infallible, Failure> {
+    let mode = identity.mode;
+    let names: Vec<String> = identity.controls.iter().map(|c| name(identity, c)).collect();
+    let known = known_bits(identity);
+    let mut buffer = [0u8; 64];
+    // Compared against all zeros at first, so whatever the first report holds is logged.
+    let mut previous = vec![0u8; identity.report_len];
+    // Whether each pressure button is pressed: the thresholds' gap needs it remembered.
+    let mut pressed = vec![false; identity.controls.len()];
+    // Each stick axis as last logged, centred, in the order of `identity.sticks`; an axis the
+    // 4-way stick moves is held there while the 4-way stick has it. From all zeros at first.
+    let mut sticks_logged: Vec<f32> =
+        identity.sticks.iter().map(|stick| stick.centred(level(stick.at, &previous).1)).collect();
+    // Each other axis's level as last logged; `None` for what is not such an axis.
+    let mut logged: Vec<Option<Level>> = identity
+        .controls
+        .iter()
+        .map(|c| match c.at {
+            At::Bit { .. } | At::Pressure(_) | At::Hat(_) | At::Header(_) => None,
+            at => Some(level(at, &previous).0),
+        })
+        .collect();
+    let mut four_way_until: Option<Instant> = None;
+    loop {
+        let len = device
+            .read_timeout(&mut buffer, READ_TIMEOUT_MS)
+            .map_err(|e| format!("reading: {e}"))?;
+        if len == 0 {
+            continue;
+        }
+        if len != identity.report_len {
+            return Err(format!(
+                "a report of {len} bytes from {}, which sends {}",
+                identity.name, identity.report_len
+            )
+            .into());
+        }
+        let report = &buffer[..len];
+
+        let now = Instant::now();
+        if identity.four_way.iter().any(|&byte| report[byte] != 0) {
+            four_way_until = Some(now + FOUR_WAY_SETTLE);
+        }
+        let four_way_has_axes = four_way_until.is_some_and(|until| now < until);
+
+        for (i, (control, name)) in identity.controls.iter().zip(&names).enumerate() {
+            match control.at {
+                At::Pressure(byte) => {
+                    let value = report[byte];
+                    let is = if pressed[i] { value >= RELEASED_BELOW } else { value >= PRESSED_FROM };
+                    if is != pressed[i] {
+                        eprintln!("thumb: {mode}: {name} {} ({value})", if is { "pressed" } else { "released" });
+                        pressed[i] = is;
+                    }
+                }
+                At::Bit { byte, bit } => {
+                    let was = previous[byte] >> bit & 1 != 0;
+                    let is = report[byte] >> bit & 1 != 0;
+                    if is != was {
+                        eprintln!("thumb: {mode}: {name} {}", if is { "pressed" } else { "released" });
+                    }
+                }
+                At::Hat(byte) => {
+                    let was = direction(previous[byte]);
+                    let is = direction(report[byte]);
+                    if is != was {
+                        eprintln!("thumb: {mode}: {name} {is}");
+                    }
+                }
+                At::Header(byte) => {
+                    let (kind, length) = (report[byte], usize::from(report[byte + 1]));
+                    if kind != 0 || length != len {
+                        return Err(format!(
+                            "a report with message type {kind:#04x} and length {length}, \
+                             not type 0x00 and length {len}"
+                        )
+                        .into());
+                    }
+                    if previous[byte..byte + 2] != report[byte..byte + 2] {
+                        eprintln!("thumb: {mode}: report header: message type {kind:#04x}, length {length}");
+                    }
+                }
+                at => {
+                    // The sticks are logged raw and centred, below.
+                    if identity.sticks.iter().any(|stick| stick.at == at) {
+                        continue;
+                    }
+                    let (is, value) = level(at, report);
+                    if Some(is) != logged[i] {
+                        eprintln!("thumb: {mode}: {name} {} ({value})", is.word());
+                        logged[i] = Some(is);
+                    }
+                }
+            }
+        }
+
+        // Both sticks' axes, raw and centred, on one line, whenever one of them changes as
+        // centred to two places, so a wobble inside the resting band logs nothing.
+        let mut changed = false;
+        let mut values = Vec::new();
+        for (s, stick) in identity.sticks.iter().enumerate() {
+            let name = &names[identity
+                .controls
+                .iter()
+                .position(|control| control.at == stick.at)
+                .expect("thumb: a stick axis that is no control")];
+            let raw = level(stick.at, report).1;
+            if four_way_has_axes && identity.four_way_axes.contains(&stick.at) {
+                values.push(format!("{name} {raw} (the 4-way stick's)"));
+                continue;
+            }
+            let is = stick.centred(raw);
+            changed |= (sticks_logged[s] * 100.0).round() != (is * 100.0).round();
+            sticks_logged[s] = is;
+            values.push(format!("{name} {raw} ({is:+.2})"));
+        }
+        if changed {
+            eprintln!("thumb: {mode}: sticks: {}", values.join(", "));
+        }
+
+        for (i, mask) in known.iter().enumerate() {
+            let unknown = !mask;
+            if (previous[i] ^ report[i]) & unknown != 0 {
+                let bits = if *mask == 0 { String::new() } else { format!(", bits {unknown:#04x}") };
+                eprintln!(
+                    "thumb: {mode}: unknown byte {i}{bits}: {:#04x} → {:#04x}",
+                    previous[i] & unknown,
+                    report[i] & unknown
+                );
+            }
+        }
+
+        previous.copy_from_slice(report);
+    }
+}
+
+/// A control's name in the identity's profile, or, where the profile has none, its usage,
+/// marked unknown.
+fn name(identity: &Identity, control: &Control) -> String {
+    let named = control
+        .channel
+        .and_then(|channel| identity.profile.iter().find(|(number, _, _)| *number == channel));
+    match named {
+        Some((_, name, _)) => (*name).to_string(),
+        None => format!("unknown {}", control.usage),
+    }
+}
+
+/// Per byte of the report, the bits that belong to a control, or are ignored.
+fn known_bits(identity: &Identity) -> Vec<u8> {
+    let mut known = vec![0u8; identity.report_len];
+    for &(byte, bit) in identity.ignored {
+        known[byte] |= 1 << bit;
+    }
+    for control in identity.controls {
+        match control.at {
+            At::Bit { byte, bit } => known[byte] |= 1 << bit,
+            At::U8(byte) | At::Pressure(byte) => known[byte] = 0xff,
+            At::I16(byte) | At::U10(byte) => {
+                known[byte] = 0xff;
+                known[byte + 1] = 0xff;
+            }
+            At::Hat(byte) => known[byte] |= 0x0f,
+            At::Header(byte) => {
+                known[byte] = 0xff;
+                known[byte + 1] = 0xff;
+            }
+        }
+    }
+    known
+}
+
+/// A hat switch's direction, from the low half of its byte.
+fn direction(byte: u8) -> &'static str {
+    match byte & 0x0f {
+        0 => "up",
+        1 => "up-right",
+        2 => "right",
+        3 => "down-right",
+        4 => "down",
+        5 => "down-left",
+        6 => "left",
+        7 => "up-left",
+        _ => "centred",
+    }
+}
+
+/// Where an axis is, and its value: the outer quarters of its range are low and high.
+fn level(at: At, report: &[u8]) -> (Level, i32) {
+    let (value, low, high) = match at {
+        At::U8(byte) => (i32::from(report[byte]), 64, 192),
+        At::I16(byte) => (i32::from(i16::from_le_bytes([report[byte], report[byte + 1]])), -16384, 16384),
+        At::U10(byte) => (i32::from(u16::from_le_bytes([report[byte], report[byte + 1]])), 256, 768),
+        At::Bit { .. } | At::Pressure(_) | At::Hat(_) | At::Header(_) => {
+            unreachable!("a button, a hat switch or a header has no level")
+        }
+    };
+    let level = if value < low {
+        Level::Low
+    } else if value >= high {
+        Level::High
+    } else {
+        Level::Middle
+    };
+    (level, value)
+}
+
+/// Waits for the receiver under either identity and opens it exclusively. A failure to open is
+/// logged when it changes, so a standing one says its piece once.
+fn wait_for_pad(api: &mut HidApi) -> (&'static Identity, HidDevice) {
+    let mut announced = false;
+    let mut last_complaint = None;
+    loop {
+        match api.refresh_devices() {
+            Ok(()) => {
+                for identity in &IDENTITIES {
+                    let present = api
+                        .device_list()
+                        .any(|d| d.vendor_id() == identity.vid && d.product_id() == identity.pid);
+                    if !present {
+                        continue;
+                    }
+                    match open(api, identity) {
+                        Ok(device) => {
+                            eprintln!(
+                                "thumb: {}: found {} ({:#06x}:{:#06x})",
+                                identity.mode, identity.name, identity.vid, identity.pid
+                            );
+                            return (identity, device);
+                        }
+                        Err(e) => complain(&mut last_complaint, format!("cannot open it: {e}")),
+                    }
+                }
+            }
+            Err(e) => complain(&mut last_complaint, format!("cannot list the HID devices: {e}")),
+        }
+        if !announced {
+            eprintln!("thumb: waiting for its receiver");
+            announced = true;
+        }
+        thread::sleep(DEVICE_POLL);
+    }
+}
+
+/// Opens one identity, and checks that it is held exclusively: shared, macOS would act on the
+/// pad as well.
+fn open(api: &HidApi, identity: &Identity) -> Result<HidDevice, Failure> {
+    let device = api
+        .open(identity.vid, identity.pid)
+        .map_err(|e| format!("{}: {e}", identity.name))?;
+    match device.is_open_exclusive() {
+        Ok(true) => Ok(device),
+        Ok(false) => Err(format!("{}: opened, but not exclusively", identity.name).into()),
+        Err(e) => Err(format!("{}: cannot tell whether it is exclusive: {e}", identity.name).into()),
+    }
+}
+
+fn complain(last: &mut Option<String>, complaint: String) {
+    if last.as_ref() != Some(&complaint) {
+        eprintln!("thumb: {complaint}");
+        *last = Some(complaint);
+    }
+}

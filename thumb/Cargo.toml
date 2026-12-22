@@ -1,0 +1,15 @@
+[package]
+edition      = "2024"
+name         = "thumb"
+rust-version = "1.100"
+version      = "0.1.0"
+
+# The controls' names come from the pad's QLC+ input profile in fixtures/; see build.rs.
+[build-dependencies]
+roxmltree = "0.21.3"
+
+# The thumb: reads the children's gamepad through its receiver, on its own thread. Depends on
+# nothing of the rig's, so any rig can use it.
+[dependencies]
+# The receiver, read as HID; on macOS it opens exclusively.
+hidapi = "2.6.7"

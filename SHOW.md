@@ -6,7 +6,8 @@ writes the code, human or LLM. The order to build it in is [`TODO.md`](TODO.md).
 [`OWNED-DEVICES.md`](OWNED-DEVICES.md). What each fixture channel and value means is in the
 fixture definitions `fixtures/UKing-ZQ02015.qxf` and
 `fixtures/HQ-Power-VDPLPS36B2-LED-Pinspot-PAR36.qxf`; the pad's controls are in
-`fixtures/ShanWan-PC PS3 Android.qxi`. This file does not repeat them.
+`fixtures/ShanWan-PC PS3 Android.qxi` and `fixtures/ShanWan-XBOX 360 For Windows.qxi`. This
+file does not repeat them.
 
 Party: the evening of 31 December 2026, at home, with children. Values marked *(default)* were
 picked to keep moving and may change; everything else is decided.
@@ -122,7 +123,7 @@ The show knows nothing else about the music: no tempo, no track name, no Spotify
 ## The gamepad
 
 The wireless gamepad and its receiver. What it is, its two stick modes and its faults are in
-`OWNED-DEVICES.md` and its pad profile; the rules below follow from them.
+`OWNED-DEVICES.md` and its pad profiles; the rules below follow from them.
 
 ### The rules that follow
 

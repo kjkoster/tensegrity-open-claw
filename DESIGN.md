@@ -275,6 +275,7 @@ reporting a healthy signal, which reads as a wiring fault and is not one. The pa
 | `brain/` | the rig crate: the rig's patch, its show times, and its show |
 | `memory/` | Memory (§3.9), on `chaos-pi` |
 | `ear/` | the ear (§3.4): capture through cpal, and the features it hears; depends on nothing of the rig's |
+| `thumb/` | the thumb: the children's gamepad, read through its receiver; depends on nothing of the rig's |
 | `cerebellum/` | the New Year's party rig, on `riverrain` |
 
 **Beside the crates**: `stem/` holds Stem's daemon and its Python modules; `pi/chaos-pi/` is

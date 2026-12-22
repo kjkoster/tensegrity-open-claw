@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE InputProfile>
+<!--
+  The ShanWan pad's receiver after Home is held six seconds, until it loses power. Its other
+  identity is ShanWan-PC PS3 Android.qxi.
+
+  Channels are numbered as for the other identity: the axes first, then the buttons, each in
+  report order. Not checked against QLC+.
+
+  The 4-way stick is four buttons here, and moves no axis. The lower triggers are axes, from
+  released to fully pressed. There are no pressure values.
+-->
+<InputProfile xmlns="http://www.qlcplus.org/InputProfile">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>5.3.0</Version>
+  <Author>Kees Jan Koster</Author>
+ </Creator>
+ <Manufacturer>ShanWan</Manufacturer>
+ <Model>XBOX 360 For Windows</Model>
+ <Type>HID</Type>
+ <Channel Number="0">
+  <Name>Left trigger 2</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="1">
+  <Name>Right trigger 2</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="2">
+  <Name>Left stick X</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="3">
+  <Name>Left stick Y</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="4">
+  <Name>Right stick X</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="5">
+  <Name>Right stick Y</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="6">
+  <Name>4-way stick up</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="7">
+  <Name>4-way stick down</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="8">
+  <Name>4-way stick left</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="9">
+  <Name>4-way stick right</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="10">
+  <Name>Start</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="11">
+  <Name>Select</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="12">
+  <Name>Left stick click</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="13">
+  <Name>Right stick click</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="14">
+  <Name>Left trigger 1</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="15">
+  <Name>Right trigger 1</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="16">
+  <Name>Home</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="17">
+  <Name>A</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="18">
+  <Name>B</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="19">
+  <Name>X</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="20">
+  <Name>Y</Name>
+  <Type>Button</Type>
+ </Channel>
+</InputProfile>

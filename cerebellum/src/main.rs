@@ -1,6 +1,6 @@
 //! Cerebellum: the New Year's party show, on `riverrain`. It logs the patch it was built with
 //! at start, and sends one look whose brightness follows the room's loudness, heard through the
-//! system's default input, through the DMX widget.
+//! system's default input, through the DMX widget. It logs what is done with the gamepad.
 
 use latest::Latest;
 use patch::SLOTS;
@@ -34,6 +34,7 @@ fn main() {
     let frames = Latest::new([0u8; SLOTS]);
     dmx_piggy::spawn(frames.clone(), period);
     let heard = ear::spawn();
+    thumb::spawn();
 
     // The frame loop: every slot not filled stays at zero.
     let started = Instant::now();

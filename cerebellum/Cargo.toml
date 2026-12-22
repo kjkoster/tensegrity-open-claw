@@ -11,6 +11,8 @@ roxmltree = "0.21.3"
 [dependencies]
 # What the room sounds like.
 ear       = { path = "../ear" }
+# What the children do with the gamepad.
+thumb     = { path = "../thumb" }
 # The DMX widget's driver, from the local copy.
 dmx-piggy = { path = "../dmx-piggy" }
 # The USB host stack the widget's transport runs on, on macOS as on Linux.

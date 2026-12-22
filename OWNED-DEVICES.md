@@ -77,9 +77,9 @@ A Rittal ABS fibre box, about 60 × 60 × 20 cm, with a DIN rail.
 
 | Device | Details |
 |---|---|
-| Wireless gamepad | One, unbranded, cheap, on a ShenZhen ShanWan chipset, with a 2.4 GHz USB receiver. No motors, and nothing found that a host can send it: the four LEDs are the pad's own. Its controls and their faults are in `fixtures/ShanWan-PC PS3 Android.qxi`. |
+| Wireless gamepad | One, unbranded, cheap, on a ShenZhen ShanWan chipset, with a 2.4 GHz USB receiver. No motors, and nothing found that a host can send it: the four LEDs are the pad's own. Its right stick is faulty: its X rests off centre towards the right and reaches less far left than right, in every mode; in the LED 1 state the stick does not respond, and pressing Home moves its X part of the way. Its controls and their faults are in its two profiles, one per identity of the receiver: `fixtures/ShanWan-PC PS3 Android.qxi` and `fixtures/ShanWan-XBOX 360 For Windows.qxi`. |
 | Its receiver | The USB device; it stays on the bus with the pad off, reporting everything neutral. Plugged in, it is always `PC/PS3/Android`, `2563:0575`, plain HID. Holding Home six seconds re-enumerates it as `XBOX 360 For Windows`, `045e:028e`, until it loses power. Range not measured; the link drops briefly even at a desk. |
-| Its LEDs | All four blinking: no link. LED 1, after power-on: sticks report full scale only and the right thumb stick is likely dead. LED 1+2, after a short press of Home: the thumb sticks are analog and the 4-way stick becomes the hat switch, which QLC+ does not see. |
+| Its LEDs | All four blinking: no link. LED 1, after power-on: sticks report full scale only and the right thumb stick is likely dead. LED 1+2, after a short press of Home, which switches between the two: the thumb sticks are analog and the 4-way stick becomes the hat switch, which QLC+ does not see. |
 | On macOS | The Games app opens on Home unless a program holds the pad open exclusively. Switching modes while a program has it open has panicked the kernel once (macOS 26.6.2). |
 
 ## Components

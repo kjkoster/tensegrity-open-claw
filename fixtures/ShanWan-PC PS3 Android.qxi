@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE InputProfile>
+<!--
+  The ShanWan pad's receiver as it comes up. Holding Home six seconds turns it into its other
+  identity, ShanWan-XBOX 360 For Windows.qxi, until it loses power.
+
+  What the pad sends beyond what QLC+ shows.
+
+  Button bits are not to be trusted. After power-up, in the LED 1 state, B's bit switches on
+  and off by itself and then sticks on; a light touch on Home or B sets it chattering again.
+
+  The report also carries how hard each of these is pressed, from 0 to 255: the 4-way stick's
+  four directions, Y, B, A, X, and the four triggers. Those values stay clean while the bits
+  chatter, so thumb reads these buttons from them and ignores their bits. QLC+ does not see
+  them. Select, Start, the stick clicks and Home have none.
+
+  In the LED 1 state the 4-way stick also moves the left stick's axes.
+-->
 <InputProfile xmlns="http://www.qlcplus.org/InputProfile">
  <Creator>
   <Name>Q Light Controller Plus</Name>
@@ -20,7 +36,7 @@
   <Movement Sensitivity="40">Relative</Movement>
  </Channel>
  <Channel Number="2">
-  <Name>Right stick X (faulty)</Name>
+  <Name>Right stick X</Name>
   <Type>Slider</Type>
  </Channel>
  <Channel Number="3">
@@ -33,7 +49,7 @@
   <Type>Button</Type>
  </Channel>
  <Channel Number="5">
-  <Name>B (held on in LED 1 state)</Name>
+  <Name>B</Name>
   <Type>Button</Type>
  </Channel>
  <Channel Number="6">
