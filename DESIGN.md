@@ -521,9 +521,9 @@ show — onsets, and how much of what it heard was music — which drove the was
 the heads' dance. It drove the claw at ADE and was removed after it; that code is on
 `last-version-with-ear` (`cortex/src/ear/`, and `cortex/src/sparkle.rs` for the mapping).
 It is back as `ear/`, a crate of its own outside `cortex`, with its ALSA capture replaced by
-cpal, which runs on macOS and Linux alike, and without its telemetry. It listens to the
-system's default input: a microphone, or a virtual device that carries what the computer
-plays.
+cpal, which runs on macOS and Linux alike, and without its telemetry. It listens to an
+input: a microphone, or an audio interface's loopback, the computer's own playback routed
+back to it inside the interface, which needs no driver or virtual device.
 
 **What it hears now.** Loudness, fast and lately; music or silence, with hysteresis; onsets
 and how many lately; tone, the high band's loudness against the low's; the tempo, how sure

@@ -30,10 +30,20 @@ pub const SECTION_HEARD_AFTER_BEATS: u64 = config::SECTION_RECENT_BEATS as u64;
 
 /// Starts the ear on its own thread, listening to the system's default input, and returns
 /// what it hears.
-pub fn spawn() -> Heard {
+pub fn spawn(input: Input) -> Heard {
     let heard = Heard(Arc::new(Mutex::new(None)));
-    capture::spawn(heard.clone());
+    capture::spawn(heard.clone(), input);
     heard
+}
+
+/// What the ear listens to.
+#[derive(Clone, Debug)]
+pub enum Input {
+    /// The system's default input, all its channels mixed to one.
+    Default,
+    /// The input device whose name contains `name`, and of its channels only those in
+    /// `channels`, counted from 0, mixed to one: an audio interface's loopback, say.
+    Named { name: &'static str, channels: std::ops::Range<usize> },
 }
 
 /// What the ear heard last. Cheap to clone; reading it never waits on the ear for longer than

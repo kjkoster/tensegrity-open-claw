@@ -1,7 +1,7 @@
 //! Cerebellum: the New Year's party show, on `riverrain`. It logs the patch it was built with
-//! at start, and sends one look through the DMX widget: its brightness follows the room's
-//! loudness, heard through the system's default input, and the children's gamepad steers the
-//! heads and blacks them out; what that look does is in `look.rs`.
+//! at start, and sends one look through the DMX widget: the music runs it, heard through the
+//! Focusrite's loopback, whose routing `focusrite.rs` owns, and the children's gamepad takes it
+//! over; what that look does is in `look.rs`.
 
 use latest::Latest;
 use look::Look;
@@ -10,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod dmx_piggy;
+mod focusrite;
 mod latest;
 mod look;
 mod music;
@@ -24,6 +25,18 @@ mod patch {
 /// is replaced before it goes out.
 const FRAME_RATE_HZ: u64 = 40;
 
+/// What the ear listens to: the Focusrite's loopback, recording channels 17 and 18, which
+/// `focusrite` routes the Mac's first pair to; or, given `--microphone`, the system's default
+/// input. Anything else given is a mistake.
+fn ear_input() -> ear::Input {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.as_slice() {
+        [] => ear::Input::Named { name: "Scarlett 18i20", channels: 16..18 },
+        [only] if only == "--microphone" => ear::Input::Default,
+        _ => panic!("cerebellum takes no arguments but --microphone, not {arguments:?}"),
+    }
+}
+
 fn main() {
     for fixture in patch::PATCH {
         eprintln!("patch: {} — {}, {}", fixture.name, fixture.model, fixture.mode);
@@ -36,7 +49,8 @@ fn main() {
     let period = Duration::from_micros(1_000_000 / FRAME_RATE_HZ);
     let frames = Latest::new([0u8; SLOTS]);
     dmx_piggy::spawn(frames.clone(), period);
-    let heard = ear::spawn();
+    focusrite::spawn();
+    let heard = ear::spawn(ear_input());
     let thumb = thumb::spawn();
 
     // The frame loop: every slot not filled stays at zero.

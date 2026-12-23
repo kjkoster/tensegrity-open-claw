@@ -1,15 +1,15 @@
-//! The ear's capture: the system's default input through cpal, cut into mono blocks for the
-//! pipeline on the ear's own thread.
+//! The ear's capture: an input through cpal, the system's default or one named, cut into mono
+//! blocks for the pipeline on the ear's own thread.
 //!
 //! cpal calls back on the system's audio thread with buffers of whatever size it likes. That
-//! thread must never wait, so the callback only mixes its buffer to mono and queues it; the
-//! ear's thread cuts the queue into fixed blocks and runs the pipeline on them. The thread
-//! never dies: a failed, stalled or lost input is logged and reopened with backoff, and the
+//! thread must never wait, so the callback only mixes the channels listened to to mono and
+//! queues them; the ear's thread cuts the queue into fixed blocks and runs the pipeline on
+//! them. The thread never dies: a failed, stalled or lost input is logged and reopened with backoff, and the
 //! listener sees stale snapshots in the meantime.
 
 use crate::config as cfg;
 use crate::pipeline::FeaturePipeline;
-use crate::{AudioFeatures, Heard};
+use crate::{AudioFeatures, Heard, Input};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, InputCallbackInfo, SampleFormat, SizedSample, StreamConfig};
 use std::convert::Infallible;
@@ -23,14 +23,14 @@ use std::time::{Duration, Instant};
 type Failure = Box<dyn Error + Send + Sync>;
 
 /// Spawns the capture on its own thread and returns at once.
-pub(crate) fn spawn(heard: Heard) {
+pub(crate) fn spawn(heard: Heard, input: Input) {
     thread::Builder::new()
         .name("ear".into())
         .spawn(move || {
             let mut backoff_s = 1u64;
             loop {
                 let opened = Instant::now();
-                let Err(e) = listen(&heard);
+                let Err(e) = listen(&heard, &input);
                 eprintln!("ear: {e}");
                 if opened.elapsed().as_secs() > 60 {
                     backoff_s = 1;
@@ -43,10 +43,16 @@ pub(crate) fn spawn(heard: Heard) {
         .expect("ear: cannot start its thread");
 }
 
-/// Opens the default input and runs the pipeline on it until it fails, and says why.
-fn listen(heard: &Heard) -> Result<Infallible, Failure> {
+/// Opens the input and runs the pipeline on it until it fails, and says why.
+fn listen(heard: &Heard, input: &Input) -> Result<Infallible, Failure> {
     let host = cpal::default_host();
-    let device = host.default_input_device().ok_or("the system has no default input")?;
+    let device = match input {
+        Input::Default => host.default_input_device().ok_or("the system has no default input")?,
+        Input::Named { name, .. } => host
+            .input_devices()?
+            .find(|device| device.to_string().contains(*name))
+            .ok_or_else(|| format!("no input device named like {name:?}"))?,
+    };
     let supported = device.default_input_config()?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.config();
@@ -54,19 +60,29 @@ fn listen(heard: &Heard) -> Result<Infallible, Failure> {
     if channels == 0 {
         return Err(format!("{device} reports no channels").into());
     }
+    let heard_channels = match input {
+        Input::Default => 0..channels,
+        Input::Named { channels: wanted, .. } => wanted.clone(),
+    };
+    if heard_channels.is_empty() || heard_channels.end > channels {
+        return Err(format!("{device} has {channels} channel(s), not channels {heard_channels:?}").into());
+    }
     eprintln!(
-        "ear: listening to {device}: {} Hz, {channels} channel(s), {format}",
-        config.sample_rate
+        "ear: listening to {device}: {} Hz, channel(s) {}–{} of {channels}, {format}",
+        config.sample_rate,
+        heard_channels.start + 1,
+        heard_channels.end,
     );
 
     let (samples, queue) = mpsc::sync_channel::<Vec<f32>>(cfg::QUEUED_BUFFERS);
     let (failures, failed) = mpsc::channel::<cpal::Error>();
     let dropped = Arc::new(AtomicU64::new(0));
+    let layout = (channels, heard_channels);
     let stream = match format {
-        SampleFormat::F32 => open::<f32>(&device, &config, channels, samples, failures, &dropped),
-        SampleFormat::I16 => open::<i16>(&device, &config, channels, samples, failures, &dropped),
-        SampleFormat::I32 => open::<i32>(&device, &config, channels, samples, failures, &dropped),
-        SampleFormat::U16 => open::<u16>(&device, &config, channels, samples, failures, &dropped),
+        SampleFormat::F32 => open::<f32>(&device, &config, layout, samples, failures, &dropped),
+        SampleFormat::I16 => open::<i16>(&device, &config, layout, samples, failures, &dropped),
+        SampleFormat::I32 => open::<i32>(&device, &config, layout, samples, failures, &dropped),
+        SampleFormat::U16 => open::<u16>(&device, &config, layout, samples, failures, &dropped),
         other => return Err(format!("{device} delivers {other}, which the ear does not read").into()),
     }?;
     stream.play()?;
@@ -74,13 +90,14 @@ fn listen(heard: &Heard) -> Result<Infallible, Failure> {
     run(heard, config.sample_rate as f32, &queue, &failed, &dropped)
 }
 
-/// Builds the input stream. The callback runs on the system's audio thread, where nothing may
-/// block or print: it mixes to mono and queues, counting what the queue had no room for, and
+/// Builds the input stream, of `layout`'s channels a frame, of which it hears those in its
+/// range. The callback runs on the system's audio thread, where nothing may block or print:
+/// it mixes those channels to mono and queues, counting what the queue had no room for, and
 /// the ear's thread reports that count.
 fn open<T>(
     device: &cpal::Device,
     config: &StreamConfig,
-    channels: usize,
+    (channels, heard): (usize, std::ops::Range<usize>),
     samples: SyncSender<Vec<f32>>,
     failures: mpsc::Sender<cpal::Error>,
     dropped: &Arc<AtomicU64>,
@@ -99,9 +116,10 @@ where
                 // stream with it.
             }
         }
+        let heard_count = heard.len() as f32;
         let mono: Vec<f32> = data
             .chunks_exact(channels)
-            .map(|frame| frame.iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / channels as f32)
+            .map(|frame| frame[heard.clone()].iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / heard_count)
             .collect();
         match samples.try_send(mono) {
             Ok(()) => {}

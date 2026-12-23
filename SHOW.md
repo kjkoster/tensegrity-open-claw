@@ -28,17 +28,14 @@ whatever anyone is pressing.
 ```
   guests' phones ── Spotify Jam ──► Spotify on the Mac
                                           │
-                               macOS Multi-Output Device
-                                   │              │
-                              Focusrite     virtual audio device
-                                   │              │
-                         Monkey Banana speakers   ▼
-                                              the program ◄── gamepad receiver (USB HID)
-                                                  │       ◄── the Mac's clock
-                                                  ▼
-                                    USB DMX widget ("the piggy")
-                                                  │  DMX-512, one universe
-                                 head 1 ─ head 2 ─ head 3 ─ head 4 ─ wash ─ terminator
+                                      Focusrite ─── loopback ─────┐
+                                          │                       ▼
+                               Monkey Banana speakers        the program ◄── gamepad receiver (USB HID)
+                                                                  │      ◄── the Mac's clock
+                                                                  ▼
+                                                    USB DMX widget ("the piggy")
+                                                                  │  DMX-512, one universe
+                                                 head 1 ─ head 2 ─ head 3 ─ head 4 ─ wash ─ terminator
 ```
 
 One program, written in Rust, runs on the Mac. It reads three inputs (sound, gamepad,
@@ -52,7 +49,7 @@ path of the music.
 | Show and development machine | `riverrain`. The current Spotify no longer runs on `eyeson`, so the development machine is the show machine too |
 | Target | Apple silicon only |
 | How it runs | As a LaunchAgent in the logged-in session, kept alive, its output in a log file. Not from an SSH shell: macOS gives the microphone only to a program started in the user's session, after one approval at the keyboard |
-| USB | The Mac has USB-C only, so the Focusrite, the DMX widget and the gamepad receiver go through a hub with USB-A ports *(default)* |
+| USB and power | The Mac charges through MagSafe, which leaves both its USB-C ports free: one goes straight to the Focusrite, so its audio has a bus to itself; the other to a hub with USB-A ports, for the DMX widget and the gamepad receiver |
 | Lid | Closed during the party; the Mac is set never to sleep |
 
 This rig has no cabinet, no Raspberry Pi, no emergency stop, no arming step, no sACN or
@@ -99,11 +96,23 @@ Patched in its 3-channel mode. With no dimmer channel, its brightness is its col
 
 ## Sound
 
-Spotify on the Mac plays to a macOS Multi-Output Device, which feeds two devices side by
-side: the Focusrite USB audio interface, and through it the Monkey Banana speakers; and a
-virtual audio device written for this show. The Focusrite is the clock master and the
-virtual device has drift correction on. Because the program only listens to the virtual
-device, the music plays on if the program stops.
+Spotify on the Mac plays to the Focusrite USB audio interface, and through it the Monkey
+Banana speakers, as any program plays to its output. The Focusrite routes inside itself:
+what the Mac plays on its first pair reaches the monitor outputs, and is also handed back to
+the Mac as a pair of recording channels, a loopback. The ear listens to that pair. No virtual
+device, no Multi-Output Device and no driver are installed, so nothing of the program's sits
+in the kernel, and the music plays on if the program stops.
+
+**The program owns the Focusrite's routing.** It sets the routing it needs when the
+Focusrite appears, after a replug or a power cycle, and whenever it finds it changed, and
+reads it back. The same routing is stored in the device once, by hand, so the device comes up
+with it even without the program; the program itself never stores, as each store wears the
+device's flash. The Focusrite is
+used as converters only: inputs to the Mac, the Mac to outputs, and its mixer not at all.
+The routing for desk use and for the party is the same: the front-panel inputs to the Mac's
+first recording channels, the Mac's first pair to the monitor outputs, the front-panel
+inputs to the first headphones and the Mac's first pair to the second, everything else
+straight through, and the loopback in place of two recording channels nothing feeds.
 
 The Mac hosts the Spotify Jam. Guests join by QR code and add tracks from their own phones.
 
@@ -113,7 +122,7 @@ when the program starts:
 | Input | When | Hears |
 |---|---|---|
 | The Mac's internal microphone | From the first build | The room: speakers and voices alike |
-| The virtual audio device | From the direct feed's build on | Exactly what Spotify plays |
+| The Focusrite's loopback | From the direct feed's build on | Exactly what the Mac plays |
 
 Either way the ear hands the show the same things:
 
@@ -340,6 +349,8 @@ rehearsal.
 | Pad receiver unplugged, or switched to its other identity | Idle at once; reopened under either identity when it returns |
 | Ear's input gone or silent | Steady low brightness; the mood stays, and the show counts on at the last sure tempo |
 | DMX widget unplugged | Logged and retried; the heads hold their last look |
+| Focusrite unplugged or switched off | Waited for; its routing set again when it returns |
+| Focusrite there, but its routing cannot be read or set | The program stops, saying why |
 | Program restarted | Runs at once; no memory of the children's choices |
 | Program stopped | The heads hold their last look; the music plays on |
 
