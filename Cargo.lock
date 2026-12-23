@@ -1300,7 +1300,6 @@ name = "thumb"
 version = "0.1.0"
 dependencies = [
  "hidapi",
- "nusb",
  "roxmltree",
 ]
 

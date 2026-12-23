@@ -19,7 +19,7 @@
 //! loses power. Stored in the device it survives that, but each store wears its flash, so the
 //! program never stores: it only sets, whenever the Focusrite appears and whenever it is found
 //! changed. Storing is done by hand, once, with `cargo run --example focusrite -- store`.
-//! Requests, units and source numbers as `probe.rs` found them.
+//! Requests, units and source numbers as found by trying them on the device.
 
 use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
 use nusb::{Device, MaybeFuture};

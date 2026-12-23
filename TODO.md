@@ -17,7 +17,6 @@ deleted from this file, and so is anything that only concerned it.
 | 8 | The automatic show, written and tried on the microphone, revisited on the direct feed: mood, counting in beats and phrases, figures, colour and gobo by mood; quieter heads, from taking one apart to see how its fan noise can be reduced | The heads move on the beat; it runs an hour unattended without looking stuck; a loud and a quiet track each bring up their own mood, without flicker between them; changes land on the music's phrases; the heads' fans are not heard over a quiet track |
 | 9 | The wash, following the music | The room has a glow that breathes with the music |
 | 10 | Midnight, with its test trigger | A rehearsal fires on the second and hands back cleanly |
-| 11 | Spotify Jam, hosted on `riverrain`, on the Premium account hosting needs; no code | A guest's phone joins the Jam, adds a track, and it plays |
 
 ## Open questions
 
@@ -34,27 +33,24 @@ To settle when the build that needs them comes up.
   `cerebellum/src/focusrite.rs`. Cerebellum sets it whenever the Focusrite appears or is found
   changed, and never stores it; it is stored once by hand with
   `cargo run --release -p cerebellum --example focusrite -- store`.
-- **Build 6:** the crosstalk heard between monitors 1 and 2 is taken to be the mixer, which
-  fed them, its gains unreadable; routed straight from the Mac's first pair, check it is gone.
+- **The Focusrite, not urgent:** monitor 2 still sounds of crosstalk or bad audio, routed
+  straight from the Mac's first pair, while line 10, on the same playback channel, is clean.
+  Turning the plug does not crackle, so it is likely inside: open the box and look at the
+  output's jack and its solder joints. Until then the speakers can take any other pair of
+  line outputs, routed in `cerebellum/src/focusrite.rs`.
 - **Build 6:** if the loopback fails, the fallback is a Core Audio process tap on Spotify,
   from macOS 14.2: a capture of its own on Core Audio's interface, since cpal cannot open one.
-- **Build 6:** `target/focusrite-routing-stored.txt` holds the routing the Focusrite came up
-  with before the save test, which `probe -- unsave` puts back and stores.
-- **Build 7:** on the microphone the ear was seldom sure of the tempo, `sure` between 0.08
-  and 0.3 where synthetic music gave 0.45 to 0.8, and settled on 63 BPM, likely half the
-  track's. The show only follows the ear's beat from `TEMPO_TRUSTED_FROM` in
-  `cerebellum/src/music.rs`, tuned on the synthetic music, so it ran on its own count, off
-  the beat. On the direct feed: see how sure the ear is, and retune the threshold to it.
-- **Build 7:** if it is still unsure, take the onsets from spectral flux, the rise in each
-  frequency band, as beat trackers do, instead of the rise of one broadband envelope; the
-  removed `spectral.rs`, before `9742bf4`, computed flux already.
-- **Build 7:** a new track's tempo takes about 13 seconds: the window fills, and a jump must
-  hold `TEMPO_PERSIST_S` in `ear/src/config.rs`, made long against breakdowns before the
-  onset count held the tempo through them. Bring it back to a few seconds; take a new tempo
-  at once after a large section change, since Spotify plays gapless and the ear seldom hears
-  the silence that restarts it; perhaps a shorter window. Knowing exactly when a track
-  changes would need macOS's Now Playing, which `SHOW.md` keeps the show out of: a design
-  change, if wanted.
+- **Build 7:** the tempo is now heard from flux, by candidate beat grids with a backbeat and
+  a dancing prior. On six test tracks it heard each one's tempo most of the time; it missed
+  where live bands drift, and in Gasoline's intro it was wrong and sure of it. Triple time,
+  as in Fairytale of New York, still comes out at two thirds, and a slow opening of even
+  plucking, as in Zorba's Dance, at double. `sure` now means how far the tempo beats its
+  rival: retune `TEMPO_TRUSTED_FROM` in `cerebellum/src/music.rs` to it, on the direct feed.
+- **Build 7:** a new track's tempo takes from a few seconds to half a minute. Spotify plays
+  gapless and the ear seldom hears the silence that restarts it, so a new track's tempo must
+  overtake the last one's in the ear's memory; try it on tracks played back to back.
+  Knowing exactly when a track changes would need macOS's Now Playing, which `SHOW.md` keeps
+  the show out of: a design change, if wanted.
 - **Build 7:** sections are heard from loudness, punch and brightness, tuned on synthetic
   music: on the microphone they came often, about every 16 beats. On real tracks, check that
   drops and breakdowns are heard and steady music is not cut up, `SECTION_CHANGE` in
@@ -116,6 +112,10 @@ To settle when the build that needs them comes up.
   when they arrive: address and mode checked against the workspace, `Soud` `oFF`, `bLnd`
   hold, `rPAN` and `rTiL` `no`.
 - **Commissioning:** review and set the heads' bounding boxes in QLC+, on site.
+- **Commissioning:** start the Jam from the party organiser's playlist, and print its QR code
+  on a sheet for the guests.
+- **Commissioning:** print and laminate the children's cheat sheet for the pad, and charge
+  the pad's batteries.
 - **Build 6, commissioning:** connect `riverrain` to the Wi-Fi on site.
 - **Build 8:** a MacBook sleeps when its lid is closed without an external display, whatever
   its sleep setting says; how `riverrain` stays awake with the lid closed.

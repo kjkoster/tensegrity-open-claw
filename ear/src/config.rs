@@ -56,33 +56,45 @@ pub const LOUDNESS_LATELY_S: f32 = 5.0;
 /// Onsets are counted over this window for their rate.
 pub const ONSET_RATE_WINDOW_S: f32 = 6.0;
 
+// ── Flux ─────────────────────────────────────────────────────────────────────
+/// The filterbank's band edges: octaves from below the kick to above the hi-hats. The bands
+/// up to the second are the flux's low part, the kicks'; the rest its high part.
+pub const FLUX_EDGES_HZ: [f32; 9] = [30.0, 60.0, 120.0, 240.0, 480.0, 960.0, 1_920.0, 3_840.0, 7_680.0];
+pub const FLUX_LOW_MAX_HZ: f32 = 120.0;
+/// A band's loudness counts as ln(1 + this × its RMS): near its logarithm for anything above
+/// a whisper, full scale being 1.
+pub const FLUX_COMPRESSION: f32 = 1_000.0;
+
 // ── Tempo ────────────────────────────────────────────────────────────────────
-/// The onset strength over this long is searched for the period it repeats at: a few bars.
+/// The flux over this long is tried against every candidate tempo: a few bars.
 pub const TEMPO_WINDOW_S: f32 = 8.0;
-/// No estimate until this much of it is heard.
-pub const TEMPO_MIN_WINDOW_S: f32 = 4.0;
+/// No estimate until this much of it is heard, and no grid of fewer beats is tried.
+pub const TEMPO_MIN_WINDOW_S: f32 = 5.0;
+pub const TEMPO_MIN_BEATS: usize = 4;
 pub const TEMPO_INTERVAL_S: f32 = 0.25;
+/// The candidate tempos, in steps of this, and the phases each is tried at, in steps of this
+/// part of a block.
 pub const BPM_MIN: f32 = 60.0;
 pub const BPM_MAX: f32 = 180.0;
-/// Half and double tempo are folded towards this range, where dance music lives.
-pub const BPM_PREF_MIN: f32 = 90.0;
-pub const BPM_PREF_MAX: f32 = 150.0;
-pub const BPM_PREF_BIAS: f32 = 1.15;
-/// A new tempo within this of the current one is taken at once; further away, only if the
-/// ear is this sure of it, or once it has held for the time after: long, since within a
-/// track the tempo seldom jumps, while a breakdown suggests all sorts of tempos for a while.
+pub const BPM_STEP: f32 = 0.5;
+pub const TEMPO_PHASE_STEP_BLOCKS: f32 = 0.5;
+/// How much the low and high parts taking turns on the beats counts, against the flux on them.
+pub const BACKBEAT_WEIGHT: f32 = 0.5;
+/// How likely a tempo is for dancing: a bell over octaves, peaking here, this many octaves wide.
+pub const BPM_LIKELIEST: f32 = 120.0;
+pub const BPM_SPREAD_OCTAVES: f32 = 0.5;
+/// How long the memory of which tempos fitted lasts.
+pub const TEMPO_MEMORY_S: f32 = 6.0;
+/// A tempo further than this from the current one replaces it only if it is remembered as
+/// fitting this many times better.
 pub const TEMPO_NEAR_BPM: f32 = 3.0;
-pub const TEMPO_SURE: f32 = 0.8;
-pub const TEMPO_PERSIST_S: f32 = 8.0;
-/// For this long after a track's first tempo, a jump need only hold this long: the first
-/// guess is often half or double, and there is no settled tempo yet to protect.
-pub const TEMPO_SETTLING_S: f32 = 10.0;
-pub const TEMPO_SETTLING_PERSIST_S: f32 = 2.0;
-/// How long somewhere away from the beat must catch clearly more before the beat moves there.
+pub const TEMPO_SWITCH: f32 = 1.2;
+/// The ear is sure of a tempo that is remembered this many times better than its rival, the
+/// best of the tempos that are neither it nor half or double it, and the less sure the closer
+/// the rival comes.
+pub const TEMPO_SURE_BEATS_RIVAL: f32 = 2.0;
+/// How long somewhere away from the beat must score clearly better before the beat moves there.
 pub const BEAT_PERSIST_S: f32 = 2.0;
-/// Even then, only if the current tempo no longer fits: if what is heard repeats at it less
-/// than this much as well as at the new one.
-pub const TEMPO_REPLACED_BELOW: f32 = 0.5;
 /// A window with fewer onsets than this part of the track's usual has no beat to go by: a
 /// breakdown suggests all sorts of tempos, and the beat that comes back after it is usually
 /// the one before. The tempo is held, unsure, until the onsets come back. Counted, not
@@ -93,9 +105,9 @@ pub const TEMPO_USUAL_S: f32 = 30.0;
 /// How much of the measured error in where the beat falls each estimate corrects: a beat is
 /// pulled into line over a few estimates, not jumped.
 pub const BEAT_PULL: f32 = 0.5;
-/// The beat is lined up with the onsets near where it already is, within this much of a beat
-/// either way. Off-beats repeat at the same tempo; the beat moves to somewhere else only once
-/// that catches this many times the onsets for `BEAT_PERSIST_S`.
+/// The beat is lined up with the best grid near where it already is, within this much of a
+/// beat either way; it moves to somewhere else only once that scores this many times better
+/// for `BEAT_PERSIST_S`.
 pub const BEAT_NEAR: f32 = 0.15;
 pub const BEAT_SWITCH: f32 = 1.5;
 

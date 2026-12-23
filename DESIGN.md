@@ -532,13 +532,17 @@ rate and the tempo come back from before commit `9742bf4`, which removed them as
 the FFT statistics that came with them do not, as nothing reads them. Anything that happens
 between two reads, an onset, a beat, a section, is a counter, not a flag.
 
-**The tempo** is the period at which the onset strength of the last few bars best repeats
-itself, refined between blocks, with half and double tempo folded towards the range dance
-music lives in. It is held, unsure, through a window with too few onsets to go by, a
-breakdown, and through silence; it jumps to a new one only once that has held for a while
-and the old one no longer fits. **The beat** is lined up on the low band alone, where the
-kicks are and the off-beat hi-hats are not, near where it already is, and only ever forwards,
-so each beat is counted once. **A section** is the last couple of beats sounding unlike the
+**The tempo** is heard from spectral flux, each octave band's rise summed, in a low part for
+the kicks and a high part for the snares and hi-hats. Every candidate tempo is tried at
+every phase as a grid of beats over the last few bars, scored by the flux on its beats and
+by the low and high parts taking turns on them, a backbeat, and weighed by how likely the
+tempo is for dancing. That tells the beat from half, double and three halves of it, which
+repeat about as well. What fits is remembered over several seconds, which steadies the
+tempo; a far one must clearly beat the current one to replace it. How sure the ear is is
+how far the tempo beats its rival, the best tempo that would not beat with it. It is held,
+unsure, through a window with too few onsets to go by, a breakdown, and through silence.
+**The beat** is lined up with the best grid at the tempo, near where it already is, and
+only ever forwards, so each beat is counted once. **A section** is the last couple of beats sounding unlike the
 ones before, in loudness, punch and brightness together: the ear cannot tell which beat
 starts a bar, but a new section starts on one.
 

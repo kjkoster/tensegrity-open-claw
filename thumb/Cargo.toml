@@ -13,7 +13,3 @@ roxmltree = "0.21.3"
 [dependencies]
 # The receiver, read as HID; on macOS it opens exclusively.
 hidapi = "2.6.7"
-
-# The descriptors example reads the receiver's USB descriptors as the device sends them.
-[dev-dependencies]
-nusb = "0.2.9"

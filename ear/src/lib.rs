@@ -14,6 +14,7 @@
 //! nothing here uses. Sections, and lining the beat up with what is heard, are new; so is
 //! the capture, which is portable.
 
+mod bands;
 mod capture;
 mod config;
 mod dsp;
