@@ -15,6 +15,16 @@
   them. Select, Start, the stick clicks and Home have none.
 
   In the LED 1 state the 4-way stick also moves the left stick's axes.
+
+  Its report descriptor, as the receiver sends it and as macOS hands it on unchanged, declares
+  13 buttons, which are the pad's 13: there is no room for more but the bits it calls padding.
+  After the pressures come four 16-bit vendor values from 0 to 1023, where a DualShock 3 sends
+  its motion sensors.
+
+  The host can send it an 8-byte vendor output report, on an interrupt out endpoint, and the
+  same 8 bytes as a feature report. The output report is the likely rumble command; its
+  layout is not known. The pad's board has places for two rumble motors, one each side, with
+  none fitted.
 -->
 <InputProfile xmlns="http://www.qlcplus.org/InputProfile">
  <Creator>

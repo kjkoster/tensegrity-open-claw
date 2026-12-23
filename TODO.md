@@ -77,6 +77,9 @@ To settle when the build that needs them comes up.
   and either send fewer frames a second, the widget's wire frame leaving little room at
   forty, or have the widget queue the next frame while one is on the wire. The automatic
   show hardly notices a missed frame, its moves being targets; the streamed ones do.
+- **Build 8:** the heads move inside a bounding box per head, kept as scenes in the QLC+
+  workspace, which the program reads as the limits of its moves. The scenes are set in QLC+
+  with the gamepad, through its input profile, aiming each head at the box's corners.
 - **The repository:** the piggy comes in as the `dmx-piggy` crate by path, from the local copy in
   `dmx-piggy/`, which git ignores, so a fresh clone does not build. Upstream what changes, clean
   the repository up and publish the crate to crates.io, then depend on the published version.
@@ -112,6 +115,7 @@ To settle when the build that needs them comes up.
 - **Commissioning:** only two of the four heads are here and set up. The other two,
   when they arrive: address and mode checked against the workspace, `Soud` `oFF`, `bLnd`
   hold, `rPAN` and `rTiL` `no`.
+- **Commissioning:** review and set the heads' bounding boxes in QLC+, on site.
 - **Build 6, commissioning:** connect `riverrain` to the Wi-Fi on site.
 - **Build 8:** a MacBook sleeps when its lid is closed without an external display, whatever
   its sleep setting says; how `riverrain` stays awake with the lid closed.

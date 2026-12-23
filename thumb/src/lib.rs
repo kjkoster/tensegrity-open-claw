@@ -7,9 +7,7 @@
 //!
 //! It logs each button's press and release, read from its pressure where it has one; the two
 //! sticks, raw and centred, whenever one moves; and every other axis as it moves between low,
-//! middle and high. What the show uses it does not log: A, B, X, Y, the stick clicks, the 4-way
-//! stick, the left stick and the triggers. Each goes by the name the pad's QLC+ input profile gives
-//! it; a control the profile does not name, and any bit of the report that is no control's, is
+//! middle and high. Each goes by the name the pad's QLC+ input profile gives it; a control the profile does not name, and any bit of the report that is no control's, is
 //! logged as unknown.
 //!
 //! What the show needs of it is handed over as a [`Pad`]: whether the children are using the
@@ -482,15 +480,8 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
     let [right, left, up, down] = ["right", "left", "up", "down"].map(|d| four_way(&names, identity, d));
     let triggers = ["Left trigger 1", "Left trigger 2", "Right trigger 1", "Right trigger 2"]
         .map(|name| named(&names, identity, name));
-    // What the show uses is not logged as it moves: it would drown out everything else. The
-    // hat switch is the 4-way stick too.
     let (x_button, y_button) = (named(&names, identity, "X"), named(&names, identity, "Y"));
     let a = named(&names, identity, "A");
-    let mut used = vec![a, b, clicks[0], clicks[1], right, left, up, down, stick_x, stick_y, x_button, y_button];
-    used.extend(triggers);
-    let quiet: Vec<bool> = (0..identity.controls.len())
-        .map(|c| used.contains(&c) || matches!(identity.controls[c].at, At::Hat(_)))
-        .collect();
     let mut activity = Activity { last: None, active: false };
     // The counts go on from where the last receiver left them.
     let mut pad = thumb.pad().idle();
@@ -558,9 +549,7 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
                     let value = report[byte];
                     let is = if pressed[i] { value >= RELEASED_BELOW } else { value >= PRESSED_FROM };
                     if is != pressed[i] {
-                        if !quiet[i] {
-                            eprintln!("thumb: {mode}: {name} {} ({value})", if is { "pressed" } else { "released" });
-                        }
+                        eprintln!("thumb: {mode}: {name} {} ({value})", if is { "pressed" } else { "released" });
                         pressed[i] = is;
                         pressed_now[i] = is;
                         pressed_or_released = true;
@@ -570,9 +559,7 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
                     let was = previous[byte] >> bit & 1 != 0;
                     let is = report[byte] >> bit & 1 != 0;
                     if is != was {
-                        if !quiet[i] {
-                            eprintln!("thumb: {mode}: {name} {}", if is { "pressed" } else { "released" });
-                        }
+                        eprintln!("thumb: {mode}: {name} {}", if is { "pressed" } else { "released" });
                         pressed_now[i] = is;
                         pressed_or_released = true;
                     }
@@ -581,9 +568,7 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
                     let was = direction(previous[byte]);
                     let is = direction(report[byte]);
                     if is != was {
-                        if !quiet[i] {
-                            eprintln!("thumb: {mode}: {name} {is}");
-                        }
+                        eprintln!("thumb: {mode}: {name} {is}");
                         pressed_or_released = true;
                     }
                 }
@@ -607,9 +592,7 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
                     }
                     let (is, value) = level(at, report);
                     if Some(is) != logged[i] {
-                        if !quiet[i] {
-                            eprintln!("thumb: {mode}: {name} {} ({value})", is.word());
-                        }
+                        eprintln!("thumb: {mode}: {name} {} ({value})", is.word());
                         if is == Level::High {
                             pressed_now[i] = true;
                             pressed_or_released = true;
@@ -639,7 +622,7 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
                 continue;
             }
             let is = stick.centred(raw);
-            changed |= !quiet[c] && (sticks_logged[s] * 100.0).round() != (is * 100.0).round();
+            changed |= (sticks_logged[s] * 100.0).round() != (is * 100.0).round();
             sticks_logged[s] = is;
             values.push(format!("{name} {raw} ({is:+.2})"));
             if c == stick_x {

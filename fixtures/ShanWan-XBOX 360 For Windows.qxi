@@ -9,6 +9,14 @@
 
   The 4-way stick is four buttons here, and moves no axis. The lower triggers are axes, from
   released to fully pressed. There are no pressure values.
+
+  The receiver is a vendor-class device here, as an Xbox 360 pad is, with no report
+  descriptor; macOS makes one up for HID programs. It declares the Xbox 360's 15 buttons,
+  which are all the pad has: there is no room for more but the bits it calls padding.
+
+  The host can send it messages on an interrupt out endpoint, where an Xbox 360 pad takes its
+  rumble command; through HID, macOS offers a 77-byte vendor output report for them. The
+  pad's board has places for two rumble motors, one each side, with none fitted.
 -->
 <InputProfile xmlns="http://www.qlcplus.org/InputProfile">
  <Creator>
