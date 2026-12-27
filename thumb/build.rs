@@ -1,5 +1,5 @@
-//! Generates the controls' names from the pad's QLC+ input profiles in `fixtures/`, one per
-//! identity of its receiver, so no name is written in the code. A profile the generated code
+//! Generates the controls' names from the pads' QLC+ input profiles in `fixtures/`, one per
+//! identity of each pad's receiver, so no name is written in the code. A profile the generated code
 //! could not stand behind fails the build: a channel with no number or no name, a type other
 //! than Button or Slider, or two channels with one number. Whether each channel is the control
 //! the report has there is checked when the crate compiles, in `lib.rs`.
@@ -11,7 +11,8 @@ use std::path::PathBuf;
 use std::{env, fs};
 
 /// Each profile, and the name of the constant generated from it.
-const PROFILES: [(&str, &str); 2] = [
+const PROFILES: [(&str, &str); 3] = [
+    ("SUZA", "fixtures/Suza International-50G-RFXPG.qxi"),
     ("PC_PS3_ANDROID", "fixtures/ShanWan-PC PS3 Android.qxi"),
     ("XBOX_360", "fixtures/ShanWan-XBOX 360 For Windows.qxi"),
 ];

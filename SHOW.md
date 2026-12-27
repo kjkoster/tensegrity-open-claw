@@ -20,8 +20,8 @@ Guests pick the music from their phones through a Spotify Jam. Four moving heads
 light follow it: brightness always tracks the music, and the show moves to its tempo and
 takes on its mood, calm, groove or dance. A cheap wireless gamepad lets the children take
 over the colour, the gobo and where the heads point, and black out the room; a short while
-after they put it down the automatic show returns. At midnight one fixed moment plays,
-whatever anyone is pressing.
+after they put it down the automatic show returns. At midnight the music is stopped by hand;
+the show has no moment of its own for it.
 
 ## The system
 
@@ -98,8 +98,9 @@ Patched in its 3-channel mode. With no dimmer channel, its brightness is its col
 
 Spotify on the Mac plays to the Focusrite USB audio interface, and through it the Monkey
 Banana speakers, as any program plays to its output. The Focusrite routes inside itself:
-what the Mac plays on its first pair reaches the monitor outputs, and is also handed back to
-the Mac as a pair of recording channels, a loopback. The ear listens to that pair. No virtual
+what the Mac plays on its first pair reaches line outputs 9 and 10, where the speakers are,
+and the monitor outputs, one of which is dead. It is also handed back to the Mac as a pair of
+recording channels, a loopback. The ear listens to that pair. No virtual
 device, no Multi-Output Device and no driver are installed, so nothing of the program's sits
 in the kernel, and the music plays on if the program stops.
 
@@ -330,16 +331,6 @@ While B is held, the heads' dimmers and the wash go to off; while a stick is cli
 held, to full. Blackout wins when both are held. Nothing else changes: position, colour and
 gobo stay, so the look is back the instant they are released. This is a toy, not a safety
 stop; the rig has none.
-
-### Midnight
-
-At 00:00:00 on 1 January 2027, by the Mac's clock in its local time, and for one minute
-*(default)*: all heads white, open gobo, full brightness, sweeping wide; the wash at full.
-Brightness does not follow the music, and the pad is ignored entirely, B included.
-Afterwards the automatic show resumes and the pad works again.
-
-A test trigger fires the same moment at a time given when the program starts, for
-rehearsal.
 
 ## When things go wrong
 

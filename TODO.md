@@ -16,7 +16,6 @@ deleted from this file, and so is anything that only concerned it.
 | 7 | The ear's tempo, onsets lately, tone and sections, written and tried on the microphone, revisited on the direct feed | On a few known tracks the logged tempo is the track's, or half or double it, within a beat per minute, and sure of it; a new track's within a few seconds; a dark and a bright track read apart, and their drops and breakdowns are heard |
 | 8 | The automatic show, written and tried on the microphone, revisited on the direct feed: mood, counting in beats and phrases, figures, colour and gobo by mood; quieter heads, from taking one apart to see how its fan noise can be reduced | The heads move on the beat; it runs an hour unattended without looking stuck; a loud and a quiet track each bring up their own mood, without flicker between them; changes land on the music's phrases; the heads' fans are not heard over a quiet track |
 | 9 | The wash, following the music | The room has a glow that breathes with the music |
-| 10 | Midnight, with its test trigger | A rehearsal fires on the second and hands back cleanly |
 
 ## Open questions
 
@@ -33,11 +32,6 @@ To settle when the build that needs them comes up.
   `cerebellum/src/focusrite.rs`. Cerebellum sets it whenever the Focusrite appears or is found
   changed, and never stores it; it is stored once by hand with
   `cargo run --release -p cerebellum --example focusrite -- store`.
-- **The Focusrite, not urgent:** monitor 2 still sounds of crosstalk or bad audio, routed
-  straight from the Mac's first pair, while line 10, on the same playback channel, is clean.
-  Turning the plug does not crackle, so it is likely inside: open the box and look at the
-  output's jack and its solder joints. Until then the speakers can take any other pair of
-  line outputs, routed in `cerebellum/src/focusrite.rs`.
 - **Build 6:** if the loopback fails, the fallback is a Core Audio process tap on Spotify,
   from macOS 14.2: a capture of its own on Core Audio's interface, since cpal cannot open one.
 - **Build 7:** the tempo is now heard from flux, by candidate beat grids with a backbeat and
@@ -73,6 +67,10 @@ To settle when the build that needs them comes up.
   and either send fewer frames a second, the widget's wire frame leaving little room at
   forty, or have the widget queue the next frame while one is on the wire. The automatic
   show hardly notices a missed frame, its moves being targets; the streamed ones do.
+- **Build 8:** the LED ring around each head's main lens is kept off. Sweep its colour
+  selection band on a head and record in `fixtures/UKing-ZQ02015.qxf` which colour each
+  stretch gives, and whether they line up with the colour wheel's; then put the rings in
+  `SHOW.md` and have the automatic show colour them by mood, with the wheel.
 - **Build 8:** the heads move inside a bounding box per head, kept as scenes in the QLC+
   workspace, which the program reads as the limits of its moves. The scenes are set in QLC+
   with the gamepad, through its input profile, aiming each head at the box's corners.
@@ -111,7 +109,11 @@ To settle when the build that needs them comes up.
 - **Commissioning:** only two of the four heads are here and set up. The other two,
   when they arrive: address and mode checked against the workspace, `Soud` `oFF`, `bLnd`
   hold, `rPAN` and `rTiL` `no`.
+- **Commissioning:** tighten every screw on the heads' housings: they are not thread-locked,
+  and some have come loose.
 - **Commissioning:** review and set the heads' bounding boxes in QLC+, on site.
+- **Commissioning:** the Monkey Banana speakers go on the Focusrite's line outputs 9 and 10,
+  which carry the Mac's first pair as the monitor outputs do; monitor 2 is dead.
 - **Commissioning:** start the Jam from the party organiser's playlist, and print its QR code
   on a sheet for the guests.
 - **Commissioning:** print and laminate the children's cheat sheet for the pad, and charge

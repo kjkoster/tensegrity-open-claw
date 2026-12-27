@@ -2,8 +2,9 @@
 //! opened exclusively so that macOS's own game-controller handling, the Games app on Home
 //! among it, sees nothing of it.
 //!
-//! The receiver comes up as `PC/PS3/Android`, and holding Home six seconds turns it into an
-//! Xbox 360 pad, and back; either is opened, each read with its own report layout.
+//! Either of two pads is read. The Suza's receiver is `Android Gamepad`. The ShanWan's comes
+//! up as `PC/PS3/Android`, with the Suza's ids, and holding Home six seconds turns it into an
+//! Xbox 360 pad, and back. Each identity is read with its own report layout.
 //!
 //! It logs each button's press and release, read from its pressure where it has one; the two
 //! sticks, raw and centred, whenever one moves; and every other axis as it moves between low,
@@ -17,9 +18,10 @@
 //! A lost or failed receiver is logged and the thread goes back to waiting for it: losing the
 //! pad costs the children their controls, never the program.
 
-use hidapi::{HidApi, HidDevice};
+use hidapi::{DeviceInfo, HidApi, HidDevice};
 use std::convert::Infallible;
 use std::error::Error;
+use std::ffi::CStr;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -112,6 +114,10 @@ struct Identity {
     mode: &'static str,
     vid: u16,
     pid: u16,
+    /// Its product string, where another identity has the same ids.
+    product: Option<&'static str>,
+    /// The usage page and usage of the interface to read, where the receiver has others.
+    usage: Option<(u16, u16)>,
     report_len: usize,
     controls: &'static [Control],
     /// Bits that are read from elsewhere because they cannot be trusted, as (byte, bit).
@@ -120,6 +126,9 @@ struct Identity {
     /// touched, a change in those axes is the 4-way stick's, not the stick's they belong to.
     four_way: &'static [usize],
     four_way_axes: &'static [At],
+    /// The byte of the hat switch the 4-way stick is read from. Where there is none, it is read
+    /// from the controls named `4-way stick right` and so on.
+    four_way_hat: Option<usize>,
     /// Which way the left stick's Y reads when it is pushed up, -1 or +1.
     up: i8,
     /// The two sticks' axes, logged raw and centred together whenever one changes, not by
@@ -216,6 +225,36 @@ const RELEASED_BELOW: u8 = 32;
 /// pressure can reach zero a report or two before the axes return.
 const FOUR_WAY_SETTLE: Duration = Duration::from_millis(100);
 
+/// Plain HID, no report ID, 9 bytes: 15 buttons from bit 0 of byte 0; the hat switch in the
+/// low half of byte 2; the sticks' X, Y, Z and Rz in bytes 3 to 6; the lower triggers' travel,
+/// as brake and accelerator, in bytes 7 and 8. Buttons 3 and 6 are declared, but the pad has
+/// no such buttons. QLC+ numbers a HID device's axes first and its buttons after, each in
+/// report order, and does not see the hat switch.
+const SUZA: &[Control] = &[
+    axis("hat switch", None, At::Hat(2)),
+    axis("X", Some(0), At::U8(3)),
+    axis("Y", Some(1), At::U8(4)),
+    axis("Z", Some(2), At::U8(5)),
+    axis("Rz", Some(3), At::U8(6)),
+    axis("brake", Some(4), At::U8(7)),
+    axis("accelerator", Some(5), At::U8(8)),
+    button("button 1", Some(6), 0, 0),
+    button("button 2", Some(7), 0, 1),
+    button("button 3", None, 0, 2),
+    button("button 4", Some(9), 0, 3),
+    button("button 5", Some(10), 0, 4),
+    button("button 6", None, 0, 5),
+    button("button 7", Some(12), 0, 6),
+    button("button 8", Some(13), 0, 7),
+    button("button 9", Some(14), 1, 0),
+    button("button 10", Some(15), 1, 1),
+    button("button 11", Some(16), 1, 2),
+    button("button 12", Some(17), 1, 3),
+    button("button 13", Some(18), 1, 4),
+    button("button 14", Some(19), 1, 5),
+    button("button 15", Some(20), 1, 6),
+];
+
 /// Plain HID, no report ID, 27 bytes: 13 buttons from bit 0 of byte 0; the hat switch in the
 /// low half of byte 2; the sticks' X, Y, Z and Rz in bytes 3 to 6; then 12 vendor bytes and
 /// four vendor 16-bit values from 0 to 1023. QLC+ numbers a HID device's axes first and its
@@ -285,6 +324,7 @@ const XBOX_360: &[Control] = &[
     button("button 4", Some(20), 3, 7),
 ];
 
+const _: () = check(SUZA, profile::SUZA);
 const _: () = check(PC_PS3_ANDROID, profile::PC_PS3_ANDROID);
 const _: () = check(XBOX_360, profile::XBOX_360);
 
@@ -311,18 +351,48 @@ const fn check(controls: &[Control], profile: &[(usize, &str, bool)]) {
     }
 }
 
-const IDENTITIES: [Identity; 2] = [
+/// Looked for in this order: the Suza's comes first, as the ShanWan's first identity has its
+/// ids under any product string.
+const IDENTITIES: [Identity; 3] = [
+    Identity {
+        name: "Android Gamepad",
+        mode: "Suza",
+        vid: 0x2563,
+        pid: 0x0575,
+        product: Some("Android Gamepad"),
+        // The game pad: the receiver's other interface is a keyboard, a mouse and media keys.
+        usage: Some((0x01, 0x05)),
+        report_len: 9,
+        controls: SUZA,
+        ignored: &[],
+        four_way: &[],
+        four_way_axes: &[],
+        four_way_hat: Some(2),
+        // As HID has it; not measured on this pad.
+        up: -1,
+        // As measured: every axis rests at 128 and reaches 0 and 255.
+        sticks: &[
+            stick(At::U8(3), 0, 128, 128, 255),
+            stick(At::U8(4), 0, 128, 128, 255),
+            stick(At::U8(5), 0, 128, 128, 255),
+            stick(At::U8(6), 0, 128, 128, 255),
+        ],
+        profile: profile::SUZA,
+    },
     Identity {
         name: "PC/PS3/Android",
         mode: "PS3",
         vid: 0x2563,
         pid: 0x0575,
+        product: None,
+        usage: None,
         report_len: 27,
         controls: PC_PS3_ANDROID,
         // Buttons 1 to 8, read from their pressure bytes.
         ignored: &[(0, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (0, 6), (0, 7)],
         four_way: &[7, 8, 9, 10],
         four_way_axes: &[At::U8(3), At::U8(4)],
+        four_way_hat: None,
         // As measured: the 4-way stick's up reads 0.
         up: -1,
         // As measured: the sticks rest at 128 with binary sticks and at 127 with analog ones.
@@ -341,11 +411,14 @@ const IDENTITIES: [Identity; 2] = [
         mode: "Xbox",
         vid: 0x045e,
         pid: 0x028e,
+        product: None,
+        usage: None,
         report_len: 20,
         controls: XBOX_360,
         ignored: &[],
         four_way: &[],
         four_way_axes: &[],
+        four_way_hat: None,
         // As an Xbox 360 pad reports it; not measured on this one.
         up: 1,
         // As measured: left X rests at 0, the Ys at -256. Right stick X never goes below 0, and
@@ -477,7 +550,10 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
     let clicks = [named(&names, identity, "Left stick click"), named(&names, identity, "Right stick click")];
     let stick_x = named(&names, identity, "Left stick X");
     let stick_y = named(&names, identity, "Left stick Y");
-    let [right, left, up, down] = ["right", "left", "up", "down"].map(|d| four_way(&names, identity, d));
+    let four_way_buttons = identity
+        .four_way_hat
+        .is_none()
+        .then(|| ["right", "left", "up", "down"].map(|d| four_way(&names, identity, d)));
     let triggers = ["Left trigger 1", "Left trigger 2", "Right trigger 1", "Right trigger 2"]
         .map(|name| named(&names, identity, name));
     let (x_button, y_button) = (named(&names, identity, "X"), named(&names, identity, "Y"));
@@ -639,7 +715,11 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
         let b_held = held(identity, &pressed, report, b);
         let click = clicks.iter().any(|&c| held(identity, &pressed, report, c));
         let is = |c| i8::from(held(identity, &pressed, report, c));
-        let (four_way_x, four_way_y) = (is(right) - is(left), is(up) - is(down));
+        let (four_way_x, four_way_y) = match (identity.four_way_hat, four_way_buttons) {
+            (Some(byte), None) => hat_points(report[byte]),
+            (None, Some([right, left, up, down])) => (is(right) - is(left), is(up) - is(down)),
+            _ => unreachable!("thumb: the 4-way stick is read from both or neither of a hat and buttons"),
+        };
         let moved = (x, y) != (pad.x, pad.y);
         let pushed = x != 0 || y != 0 || four_way_x != 0 || four_way_y != 0;
         let busy = (!first && (pressed_or_released || moved)) || a_held || b_held || click || pushed;
@@ -729,6 +809,22 @@ fn direction(byte: u8) -> &'static str {
     }
 }
 
+/// Which way a hat switch points, from the low half of its byte, each -1, 0 or +1: right, and
+/// up, are +1.
+fn hat_points(byte: u8) -> (i8, i8) {
+    match byte & 0x0f {
+        0 => (0, 1),
+        1 => (1, 1),
+        2 => (1, 0),
+        3 => (1, -1),
+        4 => (0, -1),
+        5 => (-1, -1),
+        6 => (-1, 0),
+        7 => (-1, 1),
+        _ => (0, 0),
+    }
+}
+
 /// Where an axis is, and its value: the outer quarters of its range are low and high.
 fn level(at: At, report: &[u8]) -> (Level, i32) {
     let (value, low, high) = match at {
@@ -749,7 +845,14 @@ fn level(at: At, report: &[u8]) -> (Level, i32) {
     (level, value)
 }
 
-/// Waits for the receiver under either identity and opens it exclusively. A failure to open is
+/// Whether a HID device is the identity's interface to read.
+fn is_identity(identity: &Identity, info: &DeviceInfo) -> bool {
+    (info.vendor_id(), info.product_id()) == (identity.vid, identity.pid)
+        && identity.product.is_none_or(|product| info.product_string() == Some(product))
+        && identity.usage.is_none_or(|usage| (info.usage_page(), info.usage()) == usage)
+}
+
+/// Waits for a receiver under any identity and opens it exclusively. A failure to open is
 /// logged when it changes, so a standing one says its piece once.
 fn wait_for_pad(api: &mut HidApi) -> (&'static Identity, HidDevice) {
     let mut announced = false;
@@ -758,13 +861,10 @@ fn wait_for_pad(api: &mut HidApi) -> (&'static Identity, HidDevice) {
         match api.refresh_devices() {
             Ok(()) => {
                 for identity in &IDENTITIES {
-                    let present = api
-                        .device_list()
-                        .any(|d| d.vendor_id() == identity.vid && d.product_id() == identity.pid);
-                    if !present {
+                    let Some(info) = api.device_list().find(|info| is_identity(identity, info)) else {
                         continue;
-                    }
-                    match open(api, identity) {
+                    };
+                    match open(api, identity, info.path()) {
                         Ok(device) => {
                             eprintln!(
                                 "thumb: {}: found {} ({:#06x}:{:#06x})",
@@ -788,10 +888,8 @@ fn wait_for_pad(api: &mut HidApi) -> (&'static Identity, HidDevice) {
 
 /// Opens one identity, and checks that it is held exclusively: shared, macOS would act on the
 /// pad as well.
-fn open(api: &HidApi, identity: &Identity) -> Result<HidDevice, Failure> {
-    let device = api
-        .open(identity.vid, identity.pid)
-        .map_err(|e| format!("{}: {e}", identity.name))?;
+fn open(api: &HidApi, identity: &Identity, path: &CStr) -> Result<HidDevice, Failure> {
+    let device = api.open_path(path).map_err(|e| format!("{}: {e}", identity.name))?;
     match device.is_open_exclusive() {
         Ok(true) => Ok(device),
         Ok(false) => Err(format!("{}: opened, but not exclusively", identity.name).into()),
