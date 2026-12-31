@@ -67,10 +67,42 @@ REENUMERATE_PAUSE_S=5
 STATE_DIR=/run/4g-watchdog
 FAIL_FILE=$STATE_DIR/consecutive-failures
 WG_FAIL_FILE=$STATE_DIR/wg-consecutive-failures
-mkdir -p "$STATE_DIR"
+# Present while the modem is off the bus, so its return restarts the ladder.
+MODEM_GONE_FILE=$STATE_DIR/modem-gone
 
+# Every failure below is logged and the run carries on: a watchdog that stops leaves the uplink
+# unrecovered. When logger itself fails, the line goes to stderr, which the journal keeps too.
 log() {
-    logger -t 4g-watchdog "$*"
+    logger -t 4g-watchdog "$*" || echo "4g-watchdog: logger failed; $*" >&2
+}
+
+mkdir -p "$STATE_DIR" || log "could not create $STATE_DIR; failed checks are not counted"
+
+# A count kept in a state file, or 0 when there is none: /run starts empty on every boot. A file
+# that holds anything but a count is logged and taken as 0, and the caller writes it afresh.
+read_count() {
+    local file=$1 count
+    if [ ! -e "$file" ]; then
+        echo 0
+        return
+    fi
+    if ! count=$(cat "$file"); then
+        log "could not read $file; counting from 0"
+        echo 0
+        return
+    fi
+    case "$count" in
+        '' | *[!0-9]*)
+            log "$file holds '$count', not a count; counting from 0"
+            echo 0
+            ;;
+        *) echo "$((10#$count))" ;;
+    esac
+}
+
+write_count() {
+    local file=$1 count=$2
+    echo "$count" > "$file" || log "could not write $count to $file"
 }
 
 # The modem's USB device, as its sysfs name (e.g. 1-1.1.3.4), or nothing. Interfaces (names with
@@ -129,21 +161,21 @@ tunnel_is_up() {
 check_tunnel() {
     [ -n "$WG_TUNNEL_IP" ] || return 0
     local wg_failures
-    wg_failures=$(cat "$WG_FAIL_FILE" 2> /dev/null || echo 0)
+    wg_failures=$(read_count "$WG_FAIL_FILE")
     if tunnel_is_up; then
         if [ "$wg_failures" -gt 0 ]; then
             log "tunnel recovered after $wg_failures failed checks"
         fi
-        echo 0 > "$WG_FAIL_FILE"
+        write_count "$WG_FAIL_FILE" 0
         return 0
     fi
     wg_failures=$((wg_failures + 1))
-    echo "$wg_failures" > "$WG_FAIL_FILE"
+    write_count "$WG_FAIL_FILE" "$wg_failures"
     log "internet up but tunnel check failed ($wg_failures consecutive)"
     if [ "$wg_failures" -ge "$WG_TUNNEL_FAILS" ]; then
         log "restarting $WG_UNIT"
-        systemctl restart "$WG_UNIT"
-        echo 0 > "$WG_FAIL_FILE"
+        systemctl restart "$WG_UNIT" || log "could not restart $WG_UNIT"
+        write_count "$WG_FAIL_FILE" 0
     fi
 }
 
@@ -156,7 +188,8 @@ reconnect() {
         return
     fi
     log "reconnecting $CONTROL via NetworkManager"
-    nmcli device disconnect "$CONTROL" > /dev/null 2>&1
+    nmcli device disconnect "$CONTROL" > /dev/null 2>&1 \
+        || log "NetworkManager could not disconnect $CONTROL; connecting it anyway"
     nmcli device connect "$CONTROL" > /dev/null 2>&1 \
         || log "NetworkManager could not reconnect $CONTROL"
 }
@@ -194,23 +227,33 @@ if [ -n "$USB" ]; then
     CONTROL=$(modem_child "$USB" usbmisc)
 fi
 
-failures=$(cat "$FAIL_FILE" 2> /dev/null || echo 0)
+failures=$(read_count "$FAIL_FILE")
+
+# A modem back on the bus is a new device, so the ladder starts again from its first rung rather
+# than from wherever the count stood while it was gone.
+if [ -n "$USB" ] && [ -e "$MODEM_GONE_FILE" ]; then
+    log "modem back on the bus as USB $USB after $failures failed checks; the ladder starts again"
+    failures=0
+    write_count "$FAIL_FILE" 0
+    rm -f "$MODEM_GONE_FILE" || log "could not remove $MODEM_GONE_FILE"
+fi
 
 if link_is_up; then
     if [ "$failures" -gt 0 ]; then
         log "uplink recovered after $failures failed checks"
     fi
-    echo 0 > "$FAIL_FILE"
+    write_count "$FAIL_FILE" 0
     check_tunnel
     exit 0
 fi
 
 failures=$((failures + 1))
-echo "$failures" > "$FAIL_FILE"
+write_count "$FAIL_FILE" "$failures"
 if [ -z "$USB" ]; then
     # Nothing on the bus to act on, and no remembered port to try: a modem that has gone is
-    # logged, and the ladder resumes the moment it is back.
+    # logged, and the ladder starts again from its first rung the moment it is back.
     log "uplink check failed ($failures consecutive): no modem (USB vendor $MODEM_VENDOR) on the bus"
+    touch "$MODEM_GONE_FILE" || log "could not create $MODEM_GONE_FILE"
     exit 0
 fi
 log "uplink check failed ($failures consecutive) on USB $USB, interface ${IFACE:-none}, control port ${CONTROL:-none}"

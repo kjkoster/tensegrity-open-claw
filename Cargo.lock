@@ -840,9 +840,9 @@ dependencies = [
 
 [[package]]
 name = "nusb"
-version = "0.2.9"
+version = "0.2.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1de8b6d15f559f50760dad6c1b56fde4041f99dc96a08e55c2b41f44c7417ad9"
+checksum = "2df4e0fe9f44010e2093d0f235c57d2158a0a0992f04bb84994f4f67059c3159"
 dependencies = [
  "core-foundation",
  "core-foundation-sys",
@@ -1154,9 +1154,9 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal-hook"
-version = "0.4.6"
+version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49f7447afd772ca79ad17ae0a3972a6b0df0cb4b80990fd82707593e9e012a74"
+checksum = "e172ce136889b21a5488cfe8601c0a2c97cff11816705e9ab91943b4778efb07"
 dependencies = [
  "libc",
  "signal-hook-registry",

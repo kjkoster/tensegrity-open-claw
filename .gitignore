@@ -7,3 +7,4 @@ clockwork.svg
 # The DMX widget's firmware, from Hog PC: High End Systems' EULA does not allow it to be
 # redistributed. Copied in by hand; the build embeds it.
 cerebellum/firmware/
+generated.h

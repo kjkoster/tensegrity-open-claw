@@ -249,9 +249,28 @@ fn session(
     // socket buffer for many minutes. Each ping's answer is read at the next ping's drain, so a
     // slow link costs nothing; two pings in a row with nothing read back mean the broker has
     // gone, and the session ends so the reconnect can begin.
+    //
+    // Pinged on its own clock, not when the queue falls quiet: Memory relays its own state more
+    // often than a tick, so a ping that waited for a quiet tick would never go out.
     let mut unanswered = 0;
+    let mut ping_due = Instant::now() + tick;
     loop {
-        match incoming.recv_timeout(tick) {
+        if Instant::now() >= ping_due {
+            ping_due = Instant::now() + tick;
+            stream.write_all(&stem::PINGREQ)?;
+            if drain(&mut stream)? {
+                unanswered = 0;
+            } else {
+                unanswered += 1;
+                if unanswered >= 2 {
+                    return Err(std::io::Error::new(
+                        ErrorKind::TimedOut,
+                        "broker stopped answering pings",
+                    ));
+                }
+            }
+        }
+        match incoming.recv_timeout(ping_due.saturating_duration_since(Instant::now())) {
             Ok(Command::Publish(Message { topic, payload })) => {
                 let Ok(len) = stem::publish(&mut buffer, &[&topic], &payload, true) else {
                     eprintln!(
@@ -278,23 +297,10 @@ fn session(
                 said.store(true, Ordering::Release);
                 return Ok(());
             }
-            // Nothing to say. The ping is what keeps the broker from declaring the will on a
-            // client that is simply quiet. Draining only here, after the one packet that is
-            // ever answered, keeps the drain's wait off every publish.
-            Err(RecvTimeoutError::Timeout) => {
-                stream.write_all(&stem::PINGREQ)?;
-                if drain(&mut stream)? {
-                    unanswered = 0;
-                } else {
-                    unanswered += 1;
-                    if unanswered >= 2 {
-                        return Err(std::io::Error::new(
-                            ErrorKind::TimedOut,
-                            "broker stopped answering pings",
-                        ));
-                    }
-                }
-            }
+            // Nothing to say before the next ping, which the top of the loop sends. Draining
+            // only there, after the one packet that is ever answered, keeps the drain's wait
+            // off every publish.
+            Err(RecvTimeoutError::Timeout) => {}
             // Every sender is gone, so nothing will be said any more, the goodbye included.
             // Waiting on would return at once, every time.
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
@@ -305,7 +311,7 @@ fn session(
 /// Reads and discards whatever the broker sent — PINGRESPs, only — and notices a close.
 /// Returns whether anything arrived, which is how a broker that has gone silent is noticed.
 ///
-/// Unread bytes are not free: a PINGRESP every fifteen seconds fills the receive buffer over
+/// Unread bytes are not free: a PINGRESP every tick fills the receive buffer over
 /// days, the TCP window shuts, and the broker eventually blocks writing to a client that was
 /// never listening. Draining is what keeps a publish-only client honest.
 fn drain(stream: &mut TcpStream) -> std::io::Result<bool> {

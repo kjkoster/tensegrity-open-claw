@@ -14,5 +14,5 @@ cortex-build = { path = "../cortex-build" }
 chrono      = { version = "0.4.46", default-features = false, features = ["alloc"] }
 cortex      = { path = "../cortex" }
 libc        = "0.2.192"
-signal-hook = "0.4.6"
+signal-hook = "0.4.7"
 stem        = { path = "../stem" }

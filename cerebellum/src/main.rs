@@ -48,12 +48,12 @@ fn main() {
 
     let period = Duration::from_micros(1_000_000 / FRAME_RATE_HZ);
     let frames = Latest::new([0u8; SLOTS]);
-    dmx_piggy::spawn(frames.clone(), period);
+    dmx_piggy::spawn(frames.clone());
     focusrite::spawn();
     let heard = ear::spawn(ear_input());
     let thumb = thumb::spawn();
 
-    // The frame loop: every slot not filled stays at zero.
+    // The frame loop, whose clock paces the widget too: every slot not filled stays at zero.
     let mut look = Look::new();
     let mut last = Instant::now();
     let mut next = last;

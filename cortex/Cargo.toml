@@ -15,7 +15,7 @@ arc-swap = "1.9.5"
 # only to name the date type it takes.
 chrono   = { version = "0.4.46", default-features = false }
 sunrise  = "3.0.0"
-signal-hook = "0.4.6"
+signal-hook = "0.4.7"
 embassy-executor = { version = "0.10.0", features = ["executor-thread", "platform-std"] }
 embassy-time     = { version = "0.5.2",  features = ["std"] }
 # For whether the kernel holds the clock as synchronised, which std has no call for.

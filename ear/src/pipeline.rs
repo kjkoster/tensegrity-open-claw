@@ -123,7 +123,7 @@ impl FeaturePipeline {
         // noise floor (frozen in MUSIC) and AGC (frozen outside MUSIC)
         let music = self.state == State::Music;
         self.floor.update(eb, music);
-        let effective_floor = self.floor.floor() * cfg::FLOOR_MARGIN;
+        let effective_floor = self.floor.floor().min(cfg::FLOOR_MAX) * cfg::FLOOR_MARGIN;
         self.agc.update(eb, !music);
         let agc_ref = self.agc.reference();
 

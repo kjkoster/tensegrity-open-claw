@@ -27,6 +27,10 @@ const DEVICES: [&str; 2] = ["brain", "face"];
 const FAST_HZ: f64 = brain::BrainShow::RATE_HZ;
 const SLOW_HZ: f64 = brain::BrainNextShowS::RATE_HZ;
 const FAST_PER_SLOW: u64 = (FAST_HZ / SLOW_HZ) as u64;
+const _: () = assert!(
+    FAST_PER_SLOW >= 1,
+    "the slow bundle's rate in the fixture files must not exceed the fast one's"
+);
 
 pub fn spawn(
     face_states: LatestRx<FaceState>,

@@ -3,15 +3,15 @@
 //! trigger 1 and 2 step forwards and back through the colour wheel's colours, and right
 //! trigger 1 and 2 through the gobo wheel's gobos, open among them. When the pad goes idle,
 //! the heads hold what the children left until the music's next phrase, and the music takes
-//! them from there. Its brightness is the room's loudness as the ear
+//! them from there. Each head's LED ring stays off. Its brightness is the room's loudness as the ear
 //! hears it, so a clap flashes it; with nothing fresh from the ear, a steady low level. While
 //! the children use the pad, B held blacks it out, and either stick clicked in and held puts it
 //! at full.
 //!
 //! When the pad becomes active, every head snaps to the one spot that is the least movement
 //! for them all, and from there its left stick and its 4-way stick move the spot, each at its
-//! own speed: sideways and up and down on the surface the heads face, not in pan and tilt.
-//! They stay where they are when let go. X switches between all heads doing the same and
+//! own speed: sideways and up and down on the surface the heads face, not in pan and tilt,
+//! with the sticks' directions taken as seen from the heads' menu side. They stay where they are when let go. X switches between all heads doing the same and
 //! heads 2 and 4 mirroring 1 and 3, and Y to them doing the opposite; see `Control`.
 //! B and the stick clicks only override brightness: everything else runs on under them. A held
 //! overrides movement the same way: each head goes fast along a random path of its own while
@@ -264,6 +264,8 @@ impl Look {
             motor_speed.set(frame, motors[i]);
             automatic.set(frame, automatic_mode::OTHER_CHANNELS_FUNCTION.min);
             reset_channel.set(frame, reset::NO_FUNCTION.min);
+            // The ring around the lens stays off: it is garish and too bright, and has no
+            // brightness of its own to turn it down with.
             strips.set(frame, light_strips::OFF.min);
         }
     }
@@ -297,7 +299,10 @@ impl Look {
     fn steer(&mut self, dt: f64, pad: Pad) {
         let (sx, sy) = along(pad.x, pad.y, STICK_SPEED * dt);
         let (fx, fy) = along(pad.four_way_x, pad.four_way_y, FOUR_WAY_SPEED * dt);
-        let (dx, dy) = (sx + fx, sy + fy);
+        // The heads face whoever holds the pad with their menu side, so pushing a stick forwards
+        // moves the spot the way the heads' own Y counts as down, and right the way their X
+        // counts as left.
+        let (dx, dy) = (-(sx + fx), -(sy + fy));
         if (dx, dy) == (0.0, 0.0) {
             return;
         }

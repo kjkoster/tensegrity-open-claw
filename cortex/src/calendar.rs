@@ -189,5 +189,13 @@ fn clock_synchronised() -> bool {
     // SAFETY: `timex` is plain data, so all zeroes is a valid value, and with `modes` zero
     // `adjtimex` only reads the kernel's state into it and changes nothing.
     let mut timex: libc::timex = unsafe { std::mem::zeroed() };
-    unsafe { libc::adjtimex(&mut timex) != libc::TIME_ERROR }
+    let state = unsafe { libc::adjtimex(&mut timex) };
+    // A call that only reads cannot fail on a working kernel, and nothing waiting would fix it.
+    if state == -1 {
+        panic!(
+            "calendar: adjtimex failed: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+    state != libc::TIME_ERROR
 }

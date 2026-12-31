@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE InputProfile>
+<!--
+  The wired PS3-style pad, `USB Gamepad`. It carries no brand name at all, so its manufacturer
+  is Generic, as QLC+ names such devices.
+
+  Channels are numbered as QLC+ numbers a HID device's: the axes first, then the buttons,
+  each in report order. Not checked against QLC+. The report declares the axes in the order
+  Rz, Z, X, Y. Which stick each axis is, and which button each number is, follow the usual
+  layout of PS-style pads, Y, B, A and X standing for triangle, circle, cross and square; none
+  of it has been checked against the pad.
+
+  What the pad sends beyond what QLC+ shows.
+
+  The 4-way stick is a hat switch, which QLC+ does not see.
+
+  The report descriptor declares 12 buttons, and 8 vendor bits after them, which QLC+ does not
+  see either; what they are is not known.
+
+  The host can send it a 4-byte output report, whose meaning is not known.
+-->
+<InputProfile xmlns="http://www.qlcplus.org/InputProfile">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>5.3.0</Version>
+  <Author>Kees Jan Koster</Author>
+ </Creator>
+ <Manufacturer>Generic</Manufacturer>
+ <Model>Wired PS3 gamepad</Model>
+ <Type>HID</Type>
+ <Channel Number="0">
+  <Name>Right stick Y</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="1">
+  <Name>Right stick X</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="2">
+  <Name>Left stick X</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="3">
+  <Name>Left stick Y</Name>
+  <Type>Slider</Type>
+ </Channel>
+ <Channel Number="4">
+  <Name>Y</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="5">
+  <Name>B</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="6">
+  <Name>A</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="7">
+  <Name>X</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="8">
+  <Name>Left trigger 2</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="9">
+  <Name>Right trigger 2</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="10">
+  <Name>Left trigger 1</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="11">
+  <Name>Right trigger 1</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="12">
+  <Name>Select</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="13">
+  <Name>Start</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="14">
+  <Name>Left stick click</Name>
+  <Type>Button</Type>
+ </Channel>
+ <Channel Number="15">
+  <Name>Right stick click</Name>
+  <Type>Button</Type>
+ </Channel>
+</InputProfile>

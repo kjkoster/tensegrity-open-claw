@@ -1,4 +1,5 @@
-//! The DMX widget, the piggy: its own thread, sending the newest frame at the frame rate.
+//! The DMX widget, the piggy: its own thread, sending each frame as the frame loop publishes
+//! it, so the frame loop's clock is the only one.
 //!
 //! The widget holds no firmware of its own, so every time it appears it is taken through its
 //! whole life: wait for it on the bus, upload the firmware if it is a bare bootloader, wait for
@@ -24,7 +25,7 @@ use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The widget's firmware, from Hog PC, embedded at build time. Not in git: see `.gitignore`.
 const FIRMWARE: &[u8] = include_bytes!("../firmware/hesf0001.bin");
@@ -44,18 +45,19 @@ const USB_IN_TIMEOUT: Duration = Duration::from_millis(100);
 
 type Failure = Box<dyn Error + Send + Sync>;
 
-/// Starts the dmx-piggy thread, sending whatever `frames` holds last, `period` apart.
-pub fn spawn(frames: Latest<[u8; SLOTS]>, period: Duration) {
+/// Starts the dmx-piggy thread, sending each frame `frames` is given; one given while a frame
+/// is being sent is skipped for the one after it.
+pub fn spawn(frames: Latest<[u8; SLOTS]>) {
     thread::Builder::new()
         .name("dmx-piggy".into())
-        .spawn(move || run(&frames, period))
+        .spawn(move || run(&frames))
         .expect("cannot start the dmx-piggy thread");
 }
 
-fn run(frames: &Latest<[u8; SLOTS]>, period: Duration) -> ! {
+fn run(frames: &Latest<[u8; SLOTS]>) -> ! {
     loop {
         let host = wait_for_widget();
-        match stream(host, frames, period) {
+        match stream(host, frames) {
             Ok(never) => match never {},
             Err(e) if !widget_present() => eprintln!("dmx-piggy: unplugged ({e}); waiting for it"),
             Err(e) => {
@@ -67,11 +69,7 @@ fn run(frames: &Latest<[u8; SLOTS]>, period: Duration) -> ! {
 }
 
 /// Takes one widget from wherever it is in its life to streaming, and streams until it fails.
-fn stream(
-    mut host: Host,
-    frames: &Latest<[u8; SLOTS]>,
-    period: Duration,
-) -> Result<Infallible, Failure> {
+fn stream(mut host: Host, frames: &Latest<[u8; SLOTS]>) -> Result<Infallible, Failure> {
     match block_on(device::probe(&mut host)).map_err(|e| failure("probing", e))? {
         State::Unloaded => {
             eprintln!("dmx-piggy: bootloader; uploading the firmware");
@@ -89,18 +87,11 @@ fn stream(
     eprintln!("dmx-piggy: sending");
 
     let mut universe = Universe::new();
-    let mut next = Instant::now();
+    // From none seen, so the latest frame goes out at once.
+    let mut seen = 0;
     loop {
-        *universe.channels_mut() = frames.get();
+        *universe.channels_mut() = frames.next(&mut seen);
         block_on(widget.send(&universe)).map_err(|e| failure("sending", e))?;
-        next += period;
-        match next.checked_duration_since(Instant::now()) {
-            Some(wait) => thread::sleep(wait),
-            None => {
-                eprintln!("dmx-piggy: {:?} behind; counting again from now", next.elapsed());
-                next = Instant::now();
-            }
-        }
     }
 }
 

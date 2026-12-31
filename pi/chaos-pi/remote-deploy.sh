@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # remote-deploy.sh — runs ON chaos-pi (pushed there by deploy-chaos-pi.sh, which built the brain).
-# Installs the brain and what the Pi runs beside it, then installs the telemetry: the SSD, Stem's broker, GreptimeDB and Memory. Every
+# Installs the brain and what the Pi runs beside it, flashes the boards on its USB, then
+# installs the telemetry: the SSD, Stem's broker, GreptimeDB and Memory. Every
 # service is restarted only when one of its files changed (`install_changed`), so a deploy that
 # touches only the brain restarts only the brain.
 #
@@ -111,6 +112,64 @@ else
     echo "Stem unchanged"
 fi
 
+# --- Boards on USB ---------------------------------------------------------
+# Last, so a board that stops the deploy does so with the rig already back up. deploy-chaos-pi.sh
+# built the firmware into binaries/<device>.bin and the board table, `<mac> <device> <chip>` per
+# line, into rendered/boards, from the MACs and chips in clockwork.dot. Every board on USB is
+# known by the MAC its chip reports (boards.sh), so a board the dot does not name stops the
+# deploy: firmware is never written to a board on a guess. esptool is told the chip rather than
+# left to detect it, and refuses a board whose chip is another.
+#
+# A board is flashed only when its image differs from the one last written to that MAC, so a
+# deploy that changed no firmware leaves every board's flash alone. Each board still restarts,
+# because asking a chip its MAC does that.
+#
+# esptool from Debian's package, which also brings the pyserial board-log.py reads with.
+step "flash boards on USB"
+if ! command -v esptool >/dev/null; then
+    sudo apt-get install -y esptool
+fi
+FLASHED=/var/lib/clockwork/flashed
+sudo mkdir -p "$FLASHED"
+BOARD_TABLE="$REPO/rendered/boards"
+if [ ! -r "$BOARD_TABLE" ]; then
+    echo "ERROR: the board table $BOARD_TABLE is missing or unreadable; deploy-chaos-pi.sh renders it." >&2
+    exit 1
+fi
+boards="$(bash "$REPO/pi/chaos-pi/boards.sh")"
+if [ -z "$boards" ]; then
+    echo "no boards on USB"
+fi
+while read -r mac port; do
+    [ -n "$mac" ] || continue
+    # Looked up into a variable first, so a failing awk stops the deploy under `set -e`. A MAC
+    # the table does not have leaves both empty; the check below says why.
+    entry="$(awk -v mac="$mac" '$1 == mac { print $2, $3 }' "$BOARD_TABLE")"
+    read -r device chip <<<"$entry"
+    if [ -z "$device" ]; then
+        echo "ERROR: the board on $port has MAC $mac, which no device in clockwork.dot has." >&2
+        echo "       Add \`mac $mac chip <chip>\` to its device's address in clockwork.dot, the" >&2
+        echo "       chip as esptool names it (esp8266, esp32, …), and deploy again." >&2
+        exit 1
+    fi
+    image="$REPO/binaries/$device.bin"
+    if [ ! -f "$image" ]; then
+        echo "ERROR: the board on $port is $device's, and no firmware for $device was shipped." >&2
+        exit 1
+    fi
+    sum="$(sha256sum "$image" | cut -d ' ' -f 1)"
+    if [ "$(sudo cat "$FLASHED/$mac" 2>/dev/null)" = "$sum" ]; then
+        echo "$device ($mac) unchanged"
+        continue
+    fi
+    # The image Arduino's ESP8266 core builds is the whole flash from 0x0, its bootloader
+    # included. esptool resets the board into it once written. Its stdin is not the board list
+    # this loop reads.
+    esptool --chip "$chip" --port "$port" --baud 460800 write_flash 0x0 "$image" </dev/null
+    echo "$sum" | sudo tee "$FLASHED/$mac" >/dev/null
+    echo "flashed $device ($mac) on $port"
+done <<<"$boards"
+
 # --- Telemetry -----------------------------------------------------------------
 # After everything the show needs, so a missing SSD or a failed download stops the deploy with
 # the rig already up. None of it is part of the show: losing it costs the recording and never
@@ -126,7 +185,14 @@ fi
 # of it; a changed device or file system type cannot be, and waits for a reboot. A /tank that is
 # not mounted yet — the first deploy, or an SSD plugged in after boot — is mounted here.
 step "mount the SSD on /tank"
-tank_line="$(grep -v -e '^#' -e '^$' "$REPO/pi/chaos-pi/fstab-tank")"
+# awk rather than grep, so a file without the line comes to the check below instead of ending
+# the deploy with grep's silent exit status. Exactly one line: grep -F below takes each line of
+# its pattern as a pattern of its own.
+tank_line="$(awk '!/^#/ && !/^$/' "$REPO/pi/chaos-pi/fstab-tank")"
+if [ -z "$tank_line" ] || [[ "$tank_line" == *$'\n'* ]]; then
+    echo "ERROR: pi/chaos-pi/fstab-tank must hold exactly one line besides its comments." >&2
+    exit 1
+fi
 if grep -qxF "$tank_line" /etc/fstab; then
     echo "/etc/fstab already mounts /tank"
 else
@@ -159,7 +225,11 @@ fi
 # only when the settings changed or the broker was installed just now.
 step "install Stem's broker"
 CHANGED=
-if dpkg-query -W -f='${Status}' mosquitto 2>/dev/null | grep -q "install ok installed"; then
+# Read whole and compared, not piped into `grep -q`: grep leaving at the first match can kill
+# dpkg-query with SIGPIPE, which pipefail would take for a broker that is not installed.
+# dpkg-query fails for a package it has never heard of, which is a broker not installed too.
+mosquitto_status="$(dpkg-query -W -f='${Status}' mosquitto 2>/dev/null)" || mosquitto_status="unknown to dpkg"
+if [ "$mosquitto_status" = "install ok installed" ]; then
     echo "mosquitto already installed"
 else
     sudo apt-get update

@@ -16,7 +16,7 @@ use std::convert::Infallible;
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError, TrySendError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -75,30 +75,39 @@ fn listen(heard: &Heard, input: &Input) -> Result<Infallible, Failure> {
     );
 
     let (samples, queue) = mpsc::sync_channel::<Vec<f32>>(cfg::QUEUED_BUFFERS);
+    // The buffers the callback fills, allocated here, not on the audio thread, and handed back
+    // to it once the ear's thread has read them.
+    let (emptied, empty) = mpsc::sync_channel::<Vec<f32>>(cfg::QUEUED_BUFFERS);
+    for _ in 0..cfg::QUEUED_BUFFERS {
+        emptied
+            .try_send(Vec::with_capacity(cfg::QUEUED_BUFFER_FRAMES))
+            .expect("ear: the channel of empty buffers has room for every buffer");
+    }
     let (failures, failed) = mpsc::channel::<cpal::Error>();
     let dropped = Arc::new(AtomicU64::new(0));
     let layout = (channels, heard_channels);
+    let queues = (samples, empty);
     let stream = match format {
-        SampleFormat::F32 => open::<f32>(&device, &config, layout, samples, failures, &dropped),
-        SampleFormat::I16 => open::<i16>(&device, &config, layout, samples, failures, &dropped),
-        SampleFormat::I32 => open::<i32>(&device, &config, layout, samples, failures, &dropped),
-        SampleFormat::U16 => open::<u16>(&device, &config, layout, samples, failures, &dropped),
+        SampleFormat::F32 => open::<f32>(&device, &config, layout, queues, failures, &dropped),
+        SampleFormat::I16 => open::<i16>(&device, &config, layout, queues, failures, &dropped),
+        SampleFormat::I32 => open::<i32>(&device, &config, layout, queues, failures, &dropped),
+        SampleFormat::U16 => open::<u16>(&device, &config, layout, queues, failures, &dropped),
         other => return Err(format!("{device} delivers {other}, which the ear does not read").into()),
     }?;
     stream.play()?;
 
-    run(heard, config.sample_rate as f32, &queue, &failed, &dropped)
+    run(heard, config.sample_rate as f32, (&queue, &emptied), &failed, &dropped)
 }
 
 /// Builds the input stream, of `layout`'s channels a frame, of which it hears those in its
-/// range. The callback runs on the system's audio thread, where nothing may block or print:
-/// it mixes those channels to mono and queues, counting what the queue had no room for, and
-/// the ear's thread reports that count.
+/// range. The callback runs on the system's audio thread, where nothing may block, allocate
+/// or print: it mixes those channels to mono into an empty buffer and queues it, counting what
+/// found no empty buffer, and the ear's thread reports that count.
 fn open<T>(
     device: &cpal::Device,
     config: &StreamConfig,
     (channels, heard): (usize, std::ops::Range<usize>),
-    samples: SyncSender<Vec<f32>>,
+    (samples, empty): (SyncSender<Vec<f32>>, Receiver<Vec<f32>>),
     failures: mpsc::Sender<cpal::Error>,
     dropped: &Arc<AtomicU64>,
 ) -> Result<cpal::Stream, Failure>
@@ -116,13 +125,25 @@ where
                 // stream with it.
             }
         }
+        // Every buffer is queued or being read: the ear's thread has fallen behind. Gone, the
+        // ear's thread let go of it: it is reopening, and drops this stream.
+        let mut mono = match empty.try_recv() {
+            Ok(mono) => mono,
+            Err(TryRecvError::Empty) => {
+                dropped.fetch_add(1, Ordering::Relaxed);
+                return;
+            }
+            Err(TryRecvError::Disconnected) => return,
+        };
         let heard_count = heard.len() as f32;
-        let mono: Vec<f32> = data
-            .chunks_exact(channels)
-            .map(|frame| frame[heard.clone()].iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / heard_count)
-            .collect();
+        mono.clear();
+        mono.extend(
+            data.chunks_exact(channels)
+                .map(|frame| frame[heard.clone()].iter().map(|s| s.to_sample::<f32>()).sum::<f32>() / heard_count),
+        );
         match samples.try_send(mono) {
             Ok(()) => {}
+            // Never, as there are no more buffers than the queue has room for.
             Err(TrySendError::Full(_)) => {
                 dropped.fetch_add(1, Ordering::Relaxed);
             }
@@ -140,12 +161,12 @@ where
     Ok(device.build_input_stream::<T, _, _>(*config, on_data, on_error, None)?)
 }
 
-/// Cuts the queued input into blocks and publishes each block's features, until the input
-/// fails, stalls or stops.
+/// Cuts the queued input into blocks and publishes each block's features, handing each buffer
+/// back emptied, until the input fails, stalls or stops.
 fn run(
     heard: &Heard,
     rate: f32,
-    queue: &Receiver<Vec<f32>>,
+    (queue, emptied): (&Receiver<Vec<f32>>, &SyncSender<Vec<f32>>),
     failed: &Receiver<cpal::Error>,
     dropped: &AtomicU64,
 ) -> Result<Infallible, Failure> {
@@ -180,7 +201,7 @@ fn run(
             reported_dropped = now_dropped;
         }
 
-        for sample in buffer {
+        for &sample in &buffer {
             block.push(sample);
             if block.len() < cfg::BLOCK_FRAMES {
                 continue;
@@ -212,6 +233,13 @@ fn run(
                 last_status = Instant::now();
                 status(&features);
             }
+        }
+        match emptied.try_send(buffer) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                panic!("ear: more buffers handed back than were handed out");
+            }
+            Err(TrySendError::Disconnected(_)) => return Err("the input stopped taking buffers".into()),
         }
     }
 }

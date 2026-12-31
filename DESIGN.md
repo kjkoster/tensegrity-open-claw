@@ -277,6 +277,7 @@ reporting a healthy signal, which reads as a wiring fault and is not one. The pa
 | `ear/` | the ear (§3.4): capture through cpal, and the features it hears; depends on nothing of the rig's |
 | `thumb/` | the thumb: the children's gamepad, read through its receiver; depends on nothing of the rig's |
 | `cerebellum/` | the New Year's party rig, on `riverrain` |
+| `cateyes/` | the Cat Eyes' firmware, C++ on the Arduino core for the ESP8266, not a crate |
 
 **Beside the crates**: `stem/` holds Stem's daemon and its Python modules; `pi/chaos-pi/` is
 what `chaos-pi` runs that belongs to no crate, Memory's and GreptimeDB's units among it;
@@ -454,13 +455,15 @@ workspace patches them.
 | Component | In the code |
 |---|---|
 | the ear (§3.4) | `ear/`, a crate of its own, used by `cerebellum` |
+| the Cat Eyes (below) | `cateyes/`, `fixtures/cateyes.qxf`, patched in `clockwork.qxw` |
+| the flashing and serial log of boards on `chaos-pi`'s USB, back for the Cat Eyes | `deploy-chaos-pi.sh`, `attach.sh`, `clockwork/boards.py`, `pi/chaos-pi/`'s `remote-deploy.sh`, `boards.sh` and `board-log.py` |
 | the ball (§3.5) | no: `last-version-with-ball` |
 | the eyeball (§3.6) | no: `last-version-with-eyeball-for-pose-estimation`, `last-version-with-eyeball-for-group-detection` |
 | the retina (§3.6.1) | no: `last-version-with-retina` |
 | the ponytail (§3.7) | no: `last-version-with-ponytails` |
 | the mouth (§3.8) | no: `last-version-with-mouth` |
 | moving heads: their aiming and the QLC+ pointing presets (§1.1) | no: `last-version-with-mouth` |
-| Wrist (§3.10), Dendril in its firmware, Wrist's OSC in the brain and the pluck it is sent, and the flashing and serial log of boards on `chaos-pi`'s USB | no: `last-version-with-wrist`, `last-version-with-dendril` |
+| Wrist (§3.10), Dendril in its firmware, Wrist's OSC in the brain and the pluck it is sent | no: `last-version-with-wrist`, `last-version-with-dendril` |
 
 ### 3.1 Stem
 
@@ -907,3 +910,48 @@ recover (§2.7), and the sway, its frequency and phase, which the brain shows li
 left lamp and so cannot wait for a recording. The address space is `fixtures/wrist.oscquery.json` and Dendril's
 `fixtures/dendril.oscquery.json` (§1.4). Nothing comes in over OSC: calibration constants are
 coded in, worked out from raw readings in the telemetry.
+
+### The Cat Eyes
+
+Two magic eye tubes, each showing a level as a pair of bars closing toward the centre, and a
+green LED beside each, on an ESP8266 (in [`OWNED-DEVICES.md`](OWNED-DEVICES.md)). Two
+channels, the left eye and the right, each a level with 0 the bars at rest and the top of the range the bars
+closed; each LED follows its channel. Its firmware is in `cateyes/`, its channels
+`fixtures/cateyes.qxf`.
+
+**A fixture on the rig's WiFi**, built from the rig's files as Wrist was: its address and the
+WiFi from `clockwork.dot`, its universe and start address from the workspace, its channels from
+the definition, into a header the build generates. The brain unicasts it the universe, so a
+console reaches it through the brain's takeover like any other fixture (§1.2).
+
+**With no universe it is dark.** On losing the stream, or on the sender terminating it, both
+eyes go dark rather than holding, as every other fixture does. It follows one source, the first
+heard, and ignores any other until that one goes; a second sender on the rig is a mistake, not
+a takeover, which reaches it through the brain.
+
+**C++ on the Arduino core, as Wrist (§3.10).** The ball's Rust, esp-hal and Embassy, has no
+ESP8266 support, nor has its WiFi stack, so the chip forces C++ (§2.4); the Arduino core built
+with `arduino-cli` and the core pinned in `sketch.yaml` is what Wrist used, and what departs
+least from the repo.
+
+**A level is a carrier's duty, not a voltage.** The tube driver's input is AC-coupled and
+rectified: it shows the amplitude of an alternating signal, and a steady pin, high or low, is no
+signal. So each tube pin carries a square wave, and its duty is the level: none at rest, the
+bars closing as it rises to half the period. Past half the effect falls again, so a tube pin
+never goes there, and the build refuses a table that would. The ESP8266 has one PWM frequency
+for all its pins, so the LEDs share the carrier and use the whole period.
+
+**The curve is a table.** The transistor stage, the rectifier and the tube all curve, so a
+level becomes a tube's duty through a table of every level, `cateyes/tube_duty.h`, to be
+replaced by measured values. The LEDs need none: brightness in proportion to the level.
+
+**One seam for the levels.** The firmware asks one function for both levels each tick, and
+everything after it drives pins: the frame's levels while one is live, dark otherwise. The
+logic is apart from the pins and the network, in `cateyes/drive.h` and `cateyes/sacn.h`, and
+tested on the host.
+
+**Dark is safe.** The pins go low before anything else at boot, and stay low until the first
+tick. The carrier is made by a timer interrupt and would run on if the loop stopped, but the
+loop cannot stop without the core's watchdog resetting the chip, and a reset leaves the pins
+undriven, which the driver reads as no signal. A dark tube at boot is not a fault: the heaters
+take tens of seconds.

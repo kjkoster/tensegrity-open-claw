@@ -2,9 +2,10 @@
 //! opened exclusively so that macOS's own game-controller handling, the Games app on Home
 //! among it, sees nothing of it.
 //!
-//! Either of two pads is read. The Suza's receiver is `Android Gamepad`. The ShanWan's comes
-//! up as `PC/PS3/Android`, with the Suza's ids, and holding Home six seconds turns it into an
-//! Xbox 360 pad, and back. Each identity is read with its own report layout.
+//! Any of three pads is read. The wired one is `USB Gamepad`. The Suza's receiver is `Android
+//! Gamepad`. The ShanWan's comes up as `PC/PS3/Android`, with the Suza's ids, and holding Home
+//! six seconds turns it into an Xbox 360 pad, and back. Each identity is read with its own
+//! report layout.
 //!
 //! It logs each button's press and release, read from its pressure where it has one; the two
 //! sticks, raw and centred, whenever one moves; and every other axis as it moves between low,
@@ -165,6 +166,8 @@ enum At {
     /// A report header: a message type byte, which must be 0, and then a byte of the report's
     /// length, which must be its length. No control.
     Header(usize),
+    /// A report ID byte, which must be the one the descriptor declares. No control.
+    ReportId { byte: usize, id: u8 },
 }
 
 const fn button(usage: &'static str, channel: Option<usize>, byte: usize, bit: u8) -> Control {
@@ -224,6 +227,31 @@ const RELEASED_BELOW: u8 = 32;
 /// How long after the 4-way stick is let go the axes it moves are still taken to be its: its
 /// pressure can reach zero a report or two before the axes return.
 const FOUR_WAY_SETTLE: Duration = Duration::from_millis(100);
+
+/// Plain HID, report ID 1, 8 bytes with the ID in byte 0: the sticks' Rz, Z, X and Y in bytes
+/// 1 to 4; the hat switch in the low half of byte 5; 12 buttons from bit 4 of byte 5; then 8
+/// vendor bits in byte 7, no control's, so logged as unknown. QLC+ numbers a HID device's axes
+/// first and its buttons after, each in report order, and does not see the hat switch.
+const WIRED_PS3: &[Control] = &[
+    axis("report ID", None, At::ReportId { byte: 0, id: 0x01 }),
+    axis("hat switch", None, At::Hat(5)),
+    axis("Rz", Some(0), At::U8(1)),
+    axis("Z", Some(1), At::U8(2)),
+    axis("X", Some(2), At::U8(3)),
+    axis("Y", Some(3), At::U8(4)),
+    button("button 1", Some(4), 5, 4),
+    button("button 2", Some(5), 5, 5),
+    button("button 3", Some(6), 5, 6),
+    button("button 4", Some(7), 5, 7),
+    button("button 5", Some(8), 6, 0),
+    button("button 6", Some(9), 6, 1),
+    button("button 7", Some(10), 6, 2),
+    button("button 8", Some(11), 6, 3),
+    button("button 9", Some(12), 6, 4),
+    button("button 10", Some(13), 6, 5),
+    button("button 11", Some(14), 6, 6),
+    button("button 12", Some(15), 6, 7),
+];
 
 /// Plain HID, no report ID, 9 bytes: 15 buttons from bit 0 of byte 0; the hat switch in the
 /// low half of byte 2; the sticks' X, Y, Z and Rz in bytes 3 to 6; the lower triggers' travel,
@@ -324,6 +352,7 @@ const XBOX_360: &[Control] = &[
     button("button 4", Some(20), 3, 7),
 ];
 
+const _: () = check(WIRED_PS3, profile::WIRED_PS3);
 const _: () = check(SUZA, profile::SUZA);
 const _: () = check(PC_PS3_ANDROID, profile::PC_PS3_ANDROID);
 const _: () = check(XBOX_360, profile::XBOX_360);
@@ -351,9 +380,34 @@ const fn check(controls: &[Control], profile: &[(usize, &str, bool)]) {
     }
 }
 
-/// Looked for in this order: the Suza's comes first, as the ShanWan's first identity has its
-/// ids under any product string.
-const IDENTITIES: [Identity; 3] = [
+/// Looked for in this order: the wired pad first, so it is the one read when another is there
+/// too; then the Suza's, as the ShanWan's first identity has its ids under any product string.
+const IDENTITIES: [Identity; 4] = [
+    Identity {
+        // The product string is padded with spaces, so the ids alone pick it out.
+        name: "USB Gamepad",
+        mode: "Wired",
+        vid: 0x0810,
+        pid: 0x0001,
+        product: None,
+        usage: None,
+        report_len: 8,
+        controls: WIRED_PS3,
+        ignored: &[],
+        four_way: &[],
+        four_way_axes: &[],
+        four_way_hat: Some(5),
+        // As HID has it; not measured on this pad.
+        up: -1,
+        // Not measured: every axis taken to rest at 127 or 128 and reach 0 and 255.
+        sticks: &[
+            stick(At::U8(3), 0, 127, 128, 255),
+            stick(At::U8(4), 0, 127, 128, 255),
+            stick(At::U8(2), 0, 127, 128, 255),
+            stick(At::U8(1), 0, 127, 128, 255),
+        ],
+        profile: profile::WIRED_PS3,
+    },
     Identity {
         name: "Android Gamepad",
         mode: "Suza",
@@ -576,7 +630,7 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
         .controls
         .iter()
         .map(|c| match c.at {
-            At::Bit { .. } | At::Pressure(_) | At::Hat(_) | At::Header(_) => None,
+            At::Bit { .. } | At::Pressure(_) | At::Hat(_) | At::Header(_) | At::ReportId { .. } => None,
             at => Some(level(at, &previous).0),
         })
         .collect();
@@ -661,6 +715,11 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
                         eprintln!("thumb: {mode}: report header: message type {kind:#04x}, length {length}");
                     }
                 }
+                At::ReportId { byte, id } => {
+                    if report[byte] != id {
+                        return Err(format!("a report with ID {:#04x}, not {id:#04x}", report[byte]).into());
+                    }
+                }
                 at => {
                     // The sticks are logged raw and centred, below.
                     if identity.sticks.iter().any(|stick| stick.at == at) {
@@ -723,6 +782,8 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
         let moved = (x, y) != (pad.x, pad.y);
         let pushed = x != 0 || y != 0 || four_way_x != 0 || four_way_y != 0;
         let busy = (!first && (pressed_or_released || moved)) || a_held || b_held || click || pushed;
+        // A press in the first report is something held as the receiver came, not a press.
+        let presses = |c: usize| u64::from(!first && pressed_now[c]);
         pad = Pad {
             active: activity.update(mode, now, busy),
             a: a_held,
@@ -732,12 +793,12 @@ fn follow(identity: &Identity, device: &HidDevice, thumb: &Thumb) -> Result<Infa
             y,
             four_way_x,
             four_way_y,
-            left_trigger_1: pad.left_trigger_1 + u64::from(pressed_now[triggers[0]]),
-            left_trigger_2: pad.left_trigger_2 + u64::from(pressed_now[triggers[1]]),
-            right_trigger_1: pad.right_trigger_1 + u64::from(pressed_now[triggers[2]]),
-            right_trigger_2: pad.right_trigger_2 + u64::from(pressed_now[triggers[3]]),
-            x_button: pad.x_button + u64::from(pressed_now[x_button]),
-            y_button: pad.y_button + u64::from(pressed_now[y_button]),
+            left_trigger_1: pad.left_trigger_1 + presses(triggers[0]),
+            left_trigger_2: pad.left_trigger_2 + presses(triggers[1]),
+            right_trigger_1: pad.right_trigger_1 + presses(triggers[2]),
+            right_trigger_2: pad.right_trigger_2 + presses(triggers[3]),
+            x_button: pad.x_button + presses(x_button),
+            y_button: pad.y_button + presses(y_button),
         };
         thumb.publish(pad);
         first = false;
@@ -789,6 +850,7 @@ fn known_bits(identity: &Identity) -> Vec<u8> {
                 known[byte] = 0xff;
                 known[byte + 1] = 0xff;
             }
+            At::ReportId { byte, .. } => known[byte] = 0xff,
         }
     }
     known
@@ -831,8 +893,8 @@ fn level(at: At, report: &[u8]) -> (Level, i32) {
         At::U8(byte) => (i32::from(report[byte]), 64, 192),
         At::I16(byte) => (i32::from(i16::from_le_bytes([report[byte], report[byte + 1]])), -16384, 16384),
         At::U10(byte) => (i32::from(u16::from_le_bytes([report[byte], report[byte + 1]])), 256, 768),
-        At::Bit { .. } | At::Pressure(_) | At::Hat(_) | At::Header(_) => {
-            unreachable!("a button, a hat switch or a header has no level")
+        At::Bit { .. } | At::Pressure(_) | At::Hat(_) | At::Header(_) | At::ReportId { .. } => {
+            unreachable!("a button, a hat switch, a header or a report ID has no level")
         }
     };
     let level = if value < low {
@@ -872,7 +934,12 @@ fn wait_for_pad(api: &mut HidApi) -> (&'static Identity, HidDevice) {
                             );
                             return (identity, device);
                         }
-                        Err(e) => complain(&mut last_complaint, format!("cannot open it: {e}")),
+                        // The identities after it may match the same receiver more loosely, and
+                        // would read it with the wrong layout: it is tried again at the next look.
+                        Err(e) => {
+                            complain(&mut last_complaint, format!("cannot open it: {e}"));
+                            break;
+                        }
                     }
                 }
             }

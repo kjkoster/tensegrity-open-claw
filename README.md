@@ -162,8 +162,8 @@ decision.
 
 ### The boards on `chaos-pi`'s USB
 
-Wrist's firmware is built on every deploy, with `wrist/build.sh` (`arduino-cli`, the core
-pinned in `wrist/sketch.yaml`), and shipped to `binaries/wrist.bin`. Last, the remote deploy
+The Cat Eyes' firmware is built on every deploy, with `cateyes/build.sh` (`arduino-cli`, the
+core pinned in `cateyes/sketch.yaml`), and shipped to `binaries/cateyes.bin`. Last, the remote deploy
 finds every board on the Pi's USB by the MAC its chip reports and flashes it with the firmware
 of the device whose `mac` that is in `clockwork.dot`; that restarts every board, flashed or
 not. A board is written only when its image changed. `esptool` is Debian's, installed by the
@@ -203,10 +203,14 @@ The startup log names the patch the running binary was built from; check the spa
 any repatch:
 
 ```
-brain: 2 fixtures
+brain: 6 fixtures
 brain:   Face @ 1–2 — Clockwork Chaos Face, 2 Channel
-brain:   Wrist @ 3–8 — Clockwork Chaos Wrist, 6 Channel
-brain: 4 e-stop overrides
+brain:   ZQ02015 [2] @ 6–17 — UKing ZQ02015, 12 Channel
+brain:   ZQ02015 [3] @ 18–29 — UKing ZQ02015, 12 Channel
+brain:   ZQ02015 [4] @ 30–41 — UKing ZQ02015, 12 Channel
+brain:   ZQ02015 [5] @ 42–53 — UKing ZQ02015, 12 Channel
+brain:   Cateyes @ 54–55 — Clockwork Chaos Cateyes, 2 Channel
+brain: 24 e-stop overrides
 ```
 
 ### Show times
@@ -317,7 +321,7 @@ waits for a reboot. A new or wiped SSD is formatted, which erases it, with
 
 ## The recordings
 
-One database, `rig`, kept forever. One table per first level of the OSC address — `wrist`,
+One database, `rig`, kept forever. One table per first level of the OSC address — `brain`,
 `dmx`, `sys`, `memory` and so on — with the rest of the address in the `topic` tag, numbers in
 `value` (flags as 1/0), words and NaN in `text`, and the time received in
 `greptime_timestamp`. A table appears once its addresses first arrive.
@@ -328,27 +332,6 @@ ssh chaos-pi "curl -s 'localhost:4000/v1/sql?db=rig' --data-urlencode 'sql=SHOW 
 ```
 
 Memory logs when GreptimeDB's answer changes: `ok`, or why it cannot write.
-
-## Grafana
-
-**Not running.** It ran on `memory-pi`, which is gone; where it runs next is not decided.
-What follows is how it was.
-
-`ssh -L 3000:localhost:3000 memory-pi`, then **`http://localhost:3000`**. Viewing needs no
-login; editing takes `admin` / `admin` until Grafana asks for a new password. Its data source,
-**Greptime**, is Greptime as a MySQL server, database `rig`, as
-`pi/memory-pi/grafana/datasources.yaml` has it; a panel is SQL with Grafana's time filter:
-
-```sql
-SELECT greptime_timestamp AS time, 'memory-pi' AS metric, value
-FROM sys
-WHERE topic = 'memory/temperature' AND $__timeFilter(greptime_timestamp)
-ORDER BY time
-```
-
-Settings and the data source are provisioned from `pi/memory-pi/grafana/` on every deploy. A
-dashboard made in the UI lives in Grafana's own database on the SD card; export it as JSON
-(**Share → Export**) for a copy off the Pi.
 
 ---
 
@@ -388,8 +371,7 @@ sacn: released by <source> … — internal engine resumes
   before enabling the output if that matters.
 - **Handback takes about 2.5 s.** QLC+ does not send E1.31's stream-terminated bit, so the
   data-loss timeout does the work.
-- **The e-stop beats a takeover.** Release it and your universe goes out again at once. A
-  fixture that moves by itself resumes on release if your frame still asks it to; Wrist does.
+- **The e-stop beats a takeover.** Release it and your universe goes out again at once.
 - **Simple Desk faders are not saved.** A persistent look is a Scene.
 
 ## If nothing reaches the rig
@@ -402,3 +384,47 @@ sacn: released by <source> … — internal engine resumes
   `sacn: receive failed: Cannot assign requested address`.
 - **Multicast.** The output must be unicast; it cannot cross WireGuard at all.
 - **Priority.** 100 or below is ignored by design.
+
+---
+
+# The Cat Eyes
+
+Two magic eye tubes and their LEDs on a NodeMCU, a wireless fixture on `chaos-pi`'s WiFi. It
+follows the universe while the brain sends it one, and is dark otherwise (why: DESIGN, the
+Cat Eyes).
+
+## Build & flash
+
+On a USB port of `chaos-pi`, the deploy builds and flashes it, as for any board there (above),
+and `./attach.sh` shows its log. `cateyes/build.sh`, which the deploy runs, runs the host
+tests, `cateyes/test.sh`, generates `cateyes/generated.h` from `clockwork.dot`,
+`clockwork.qxw` and `fixtures/cateyes.qxf`, then compiles into `target/cateyes/`. A repatch
+or a change to its address in the dot reaches it with the next deploy.
+
+On the Mac's USB instead, its port from `arduino-cli board list`, after `cateyes/build.sh`:
+
+```
+arduino-cli upload --profile nodemcu --port <port> --input-dir target/cateyes cateyes
+arduino-cli monitor --port <port> --config baudrate=74880
+```
+
+The log's first line says the reset cause, the network and the patch it was built for, and
+whether the tube table is measured. Then a line as it joins the WiFi, and one each time it
+starts following sACN or goes dark, with why.
+
+## Bench check
+
+The driver board carries 250 V. The eyes move only when the universe drives them: run the brain,
+or take it over from QLC+ through the brain, and set the Cateyes fixture's two channels.
+
+- **Tubes out of their sockets, with the multimeter.** Black lead on ground, red on the driver
+  board's terminal 1 for a channel. As that channel's level rises it swings negative by several
+  volts, and back as the level falls.
+- **Tubes in.** Allow the heaters their warm-up before reading anything into a dark tube. Each
+  tube's bars close as its channel rises, the left tube on the fixture's first channel, and each
+  LED brightens with its tube, dark with the bars at rest.
+- **The stream.** The log says `following sACN` while frames arrive, and the board's blue LED
+  is lit steadily. Stop the stream and, after the E1.31 timeout, the log says `sACN lost, dark`,
+  both eyes go dark, and the blue LED goes back to a short flash once a second.
+- **The tube table is a placeholder** until measured, so the bars need not move evenly with the
+  level; that is not a fault.

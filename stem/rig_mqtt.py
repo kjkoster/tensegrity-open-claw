@@ -165,15 +165,23 @@ class Telemetry:
                   file=sys.stderr, flush=True)
             return
         print(f"{self.service}: connected", file=sys.stderr, flush=True)
-        client.publish(health_topic(self.service), CONNECTED, retain=True)
+        self.check(f"publishing {health_topic(self.service)}",
+                   client.publish(health_topic(self.service), CONNECTED, retain=True).rc)
         # A copy, because this runs on paho's network thread while the daemon's own thread can
         # add a retained topic at any moment: iterating the live dict then dies with "dictionary
         # changed size", and the exception ends paho's loop and every reconnect after it. A
         # topic added after the copy is published by the thread that added it.
         for topic, payload in list(self.retained.items()):
-            client.publish(topic, payload, retain=True)
+            self.check(f"publishing {topic}", client.publish(topic, payload, retain=True).rc)
         for topic in self.subscriptions:
-            client.subscribe(topic)
+            self.check(f"subscribing to {topic}", client.subscribe(topic)[0])
+
+    def check(self, what, rc):
+        """Logs a paho call that failed. Not being connected is no failure: publishing then does
+        nothing, and the connect callback replays the retained topics and the subscriptions."""
+        if rc not in (mqtt.MQTT_ERR_SUCCESS, mqtt.MQTT_ERR_NO_CONN):
+            print(f"{self.service}: {what} failed: {mqtt.error_string(rc)}",
+                  file=sys.stderr, flush=True)
 
     def on_disconnect(self, _client, _userdata, _flags, reason, _properties):
         # Success is our own goodbye, which `close` already speaks for.
@@ -213,7 +221,7 @@ class Telemetry:
         # Already connected, the connect callback has been and gone and will not subscribe
         # until the next reconnect. Not yet connected, this is refused, and that callback does it.
         if self.client.is_connected():
-            self.client.subscribe(topic)
+            self.check(f"subscribing to {topic}", self.client.subscribe(topic)[0])
 
     def publish(self, topic, value, retain=False):
         """Publishes under the service's own prefix, one topic per scalar field."""
@@ -227,7 +235,7 @@ class Telemetry:
         for full, payload in flatten(prefix, value):
             if retain:
                 self.retained[full] = payload
-            self.client.publish(full, payload, retain=retain)
+            self.check(f"publishing {full}", self.client.publish(full, payload, retain=retain).rc)
 
     def close(self):
         """Says goodbye deliberately, so the will is never invoked for an orderly stop."""
@@ -237,11 +245,18 @@ class Telemetry:
         message = self.client.publish(health_topic(self.service), DISCONNECTED, retain=True)
         # Waited on rather than fired and forgotten: the disconnect below races the publish,
         # and losing that race is exactly the case this whole contract exists to distinguish.
-        # paho raises when the goodbye could not be queued, which is a broker that is down at
-        # the time of the stop: the will then speaks for it.
-        try:
+        # A goodbye that could not be sent, a broker that is down at the time of the stop among
+        # the causes, leaves the will to speak for it.
+        if message.rc == mqtt.MQTT_ERR_SUCCESS:
             message.wait_for_publish(timeout=2)
-        except (ValueError, RuntimeError):
-            pass
-        self.client.disconnect()
-        self.client.loop_stop()
+            if not message.is_published():
+                print(f"{self.service}: the goodbye was not sent within 2 s; the will speaks for this stop",
+                      file=sys.stderr, flush=True)
+        else:
+            print(f"{self.service}: the goodbye could not be sent: {mqtt.error_string(message.rc)};"
+                  " the will speaks for this stop", file=sys.stderr, flush=True)
+        self.check("disconnecting", self.client.disconnect())
+        rc = self.client.loop_stop()
+        if rc != mqtt.MQTT_ERR_SUCCESS:
+            print(f"{self.service}: stopping paho's network thread failed: {mqtt.error_string(rc)}",
+                  file=sys.stderr, flush=True)

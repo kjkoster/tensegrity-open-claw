@@ -7,6 +7,8 @@
 # Run from the repo root on the Mac (riverrain):  ./deploy-chaos-pi.sh
 # Stops at the first error so you can see how far it got.
 #
+# The boards on chaos-pi's USB are flashed only when their firmware changed.
+#
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -37,15 +39,29 @@ RENDERED="target/$PI"
 rm -rf "$RENDERED"
 python3 -I clockwork/pi_network.py clockwork.dot chaos_pi "$RENDERED" \
     pi/chaos-pi/claw-ap.nmconnection pi/chaos-pi/claw-eth0.nmconnection stem/stem.service
+# The board table: which device each board on the Pi's USB is, by the MAC its chip reports.
+python3 -I clockwork/boards.py clockwork.dot >"$RENDERED/boards"
 
 # --- Build the brain and Memory --------------------------------------------
 # Here rather than on the Pi: the Mac builds in seconds what the Pi took minutes over, and the
 # Pi then needs no toolchain, no crate index and no sources. The build reads `clockwork.qxw` and
 # `fixtures/` and resolves the show table, so "save in QLC+, deploy" still gets an edited
-# patch onto the rig. The whole workspace, so Memory is built with it. First, so a build that
-# fails leaves the Pi untouched.
+# patch onto the rig. The two binaries the Pi runs and nothing else: the workspace also holds
+# the Mac's programs, cerebellum among them, which do not build for the Pi. First, so a build
+# that fails leaves the Pi untouched.
 step "build brain and memory for $TARGET"
-cargo build --release --target "$TARGET"
+cargo build --release --target "$TARGET" -p brain -p memory
+
+# --- Build the boards' firmware --------------------------------------------
+# On every deploy, whether a board is on the Pi's USB or not, so firmware that no longer
+# compiles fails here. Gathered under the git-ignored `target/` as binaries/<device>.bin, the
+# name the board table gives the device, so the Pi flashes a board by looking up its MAC.
+step "build cateyes for the ESP8266"
+cateyes/build.sh
+BINARIES="target/binaries"
+rm -rf "$BINARIES"
+mkdir -p "$BINARIES"
+cp "${CATEYES_BUILD_DIR:-target/cateyes}/cateyes.ino.bin" "$BINARIES/cateyes.bin"
 
 # --- Ship to the Pi --------------------------------------------------------
 # What the Pi runs, and nothing else. Named rather than excluded, so adding something is a
@@ -57,13 +73,15 @@ cargo build --release --target "$TARGET"
 #   stem/           Stem's daemon, the Python modules every health daemon shares, their
 #                    unit and requirements, and the broker's configuration; not the `stem`
 #                    crate, which is built in here
+#   binaries/       the boards' firmware, one image per device
 #   pi/chaos-pi/    what the deploy installs onto the Pi besides the brain and Stem: the
 #                    uplink watchdog (its script, its unit and its timer), the boot
-#                    configuration, Memory's unit, GreptimeDB's pin, settings and unit, the SSD's fstab line,
+#                    configuration, what finds, flashes and reads the boards on its USB,
+#                    Memory's unit, GreptimeDB's pin, settings and unit, the SSD's fstab line,
 #                    and remote-deploy.sh, which does the installing
 #   pi/deploy-lib.sh what the remote deploy sources
 #   rendered/       what was rendered from the dot above: the access point's and the wired
-#                    segment's profiles and Stem's unit
+#                    segment's profiles, Stem's unit, and the board table
 #
 # The templates stay here: with their placeholders unfilled they are nothing the Pi can use.
 #
@@ -72,10 +90,11 @@ cargo build --release --target "$TARGET"
 # the owner's alone: the access point's profile holds the WiFi's passphrase.
 step "rsync to $PI:$PI_DIR"
 # rsync creates only the last directory of a destination, so a freshly set-up Pi needs these.
-ssh "$PI" "mkdir -p $PI_DIR/brain $PI_DIR/memory $PI_DIR/stem $PI_DIR/pi/chaos-pi $PI_DIR/rendered"
+ssh "$PI" "mkdir -p $PI_DIR/brain $PI_DIR/memory $PI_DIR/binaries $PI_DIR/stem $PI_DIR/pi/chaos-pi $PI_DIR/rendered"
 rsync -az --checksum \
     "brain/brain.service" "target/$TARGET/release/brain" "$PI:$PI_DIR/brain/"
 rsync -az --checksum "target/$TARGET/release/memory" "$PI:$PI_DIR/memory/"
+rsync -az --checksum --delete "$BINARIES/" "$PI:$PI_DIR/binaries/"
 rsync -az --checksum --delete \
     --exclude=src --exclude=Cargo.toml --exclude=target --exclude=__pycache__ \
     --exclude=stem.service \

@@ -173,13 +173,18 @@ impl Music {
         assert!(dt.is_finite() && dt >= 0.0, "music: {dt} seconds since the last frame");
         let music = heard.is_some_and(|features| features.music);
 
-        // The count: at the ear's tempo while it is sure, and lined up with its beat.
-        if let Some(features) = heard.filter(|f| f.tempo_confidence >= TEMPO_TRUSTED_FROM && f.bpm > 0.0) {
+        // The count: at the ear's tempo while it is sure, and lined up with its beat. The ear's
+        // phase is as of its snapshot, so it is brought on to now before the two are compared.
+        let sure = heard.filter(|f| f.tempo_confidence >= TEMPO_TRUSTED_FROM && f.bpm > 0.0);
+        if let Some(features) = sure {
             self.bpm = f64::from(features.bpm);
-            let error = (f64::from(features.beat_phase) - self.beats.fract() + 0.5).rem_euclid(1.0) - 0.5;
-            self.beats = (self.beats + BEAT_LOCK * error).max(self.beats.floor());
         }
         self.beats += dt * self.bpm / 60.0;
+        if let Some(features) = sure {
+            let phase = f64::from(features.beat_phase) + features.at.elapsed().as_secs_f64() * self.bpm / 60.0;
+            let error = (phase - self.beats.fract() + 0.5).rem_euclid(1.0) - 0.5;
+            self.beats = (self.beats + BEAT_LOCK * error).max(self.beats.floor());
+        }
 
         self.mood_for_s += dt;
         self.silence_s = if music { 0.0 } else { self.silence_s + dt };
@@ -196,7 +201,10 @@ impl Music {
             } else if features.section_count > self.sections_seen {
                 self.sections_seen = features.section_count;
                 eprintln!("music: a new section, a new phrase");
-                self.in_phrase = ear::SECTION_HEARD_AFTER_BEATS;
+                // The ear hears a section on a beat, just gone. Where the show's count is still
+                // short of that beat, in the later half of its own, the count below takes it.
+                let beat_to_come = u64::from(self.beats.fract() >= 0.5);
+                self.in_phrase = ear::SECTION_HEARD_AFTER_BEATS - beat_to_come;
                 self.phrase += 1;
                 self.new_phrase(heard);
             }

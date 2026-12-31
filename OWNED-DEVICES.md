@@ -64,6 +64,20 @@ A Rittal ABS fibre box, about 60 × 60 × 20 cm, with a DIN rail.
 | UKing ZQ02015 moving heads | Four, cheap LED moving heads with a colour wheel, a gobo wheel (a rose among them) and an LED ring around the main lens of the head. Wired DMX. Address (`Addr`) and mode (`CHnd`) are set from the display menu. Front-panel settings live in each head and survive no reset: `rPAN` and `rTiL` `no`, or one head lands nowhere near the others; `Soud` `oFF`, because `on` makes the head the master of its DMX chain: with two heads at different addresses chained and no controller, the other head followed it at once (2026-12-22); how it drives the other head is not known. Teardowns of very similar heads show RDM support, so these may have it too; not tested. `bLnd`, what the head does when it loses its signal, offers black, hold, sound and auto: set to hold, so the head keeps its last look; auto starts the head's own program. Their motors are loud. The strobe band and the real pan and tilt travel are not measured. |
 | JB Systems Space-4 laser | One. 8-channel mode. Needs its interlock plug fitted and the key turned on, or there is no output. Distrust the manual's DMX thresholds: keep channels in the 5–127 active band, out of the 0–4 dead zone. Wired DMX. |
 
+## Cat Eyes
+
+Two magic eye tubes on an ESP8266, from a kit apart from the board and the power.
+
+| Device | Details |
+|---|---|
+| Tubes | Two 6E2 magic eye tubes, the side-view bar type sold as cat eyes, in 9-pin sockets. Each shows a level as a pair of green bars closing toward the centre. Heaters 6.3 V, 0.3 A each, wired in series across the 12.6 V rail. They show nothing for 15 to 30 seconds after power-on while the heaters warm up. |
+| Driver board | Dual-channel 6E2 driver from the same kit. Per channel: terminals 1, 2, 3, 7 and 9 matching the tube's pin numbers, 7 and 9 linked on the board; an audio input, AC-coupled and then rectified, so it responds to the amplitude of an alternating signal and reads a steady level as no signal; it smooths over roughly a tenth of a second. Four trimmers, W1 to W4: the seller documents W3 and W4 as setting how far the display opens; W1 and W2 are assumed to be input sensitivity, not confirmed. |
+| High-voltage supply | YH11068A boost converter, non-isolated, set to 250 V. Only its positive and common outputs are used. |
+| 12.6 V rail | MP1584 buck converter module. At 12.6 V from 19.5 V it runs at about 65% duty, where its bootstrap supply is marginal at light load; it has been seen to sag until power-cycled. Whether it holds with the heaters as load is not known yet. |
+| 5 V | LM7805C regulator from the 12.6 V rail, then a 1N5819 diode to the board's VIN, so USB power cannot back-feed the regulator. |
+| Board | LoLin NodeMCU V3: ESP8266 on an ESP-12 module, CH340G USB serial. Each tube's pin through 10 kΩ to the driver board's audio input; two green LEDs, active high through 220 Ω. |
+| Supply | A 19.5 V Dell laptop supply for now; the final supply is undecided. The rig's 38 V motor supply is above the MP1584's 30 V absolute maximum, so it would need a different buck converter. |
+
 ## Motion
 
 | Device | Details |
@@ -77,11 +91,18 @@ A Rittal ABS fibre box, about 60 × 60 × 20 cm, with a DIN rail.
 
 | Device | Details |
 |---|---|
+| Wired gamepad | One, PS3-style, on a USB cable, with no brand name at all. Plain HID; the thumb reads it in preference to the others. Its controls are in its profile, `fixtures/Generic-Wired PS3 gamepad.qxi`. |
 | Wireless gamepad | One, unbranded, cheap, on a ShenZhen ShanWan chipset, with a 2.4 GHz USB receiver. Its board has places for two rumble motors, with none fitted; the host can send it output, which may be the rumble command. The four LEDs are the pad's own. Its right stick is faulty: its X rests off centre towards the right and reaches less far left than right, in every mode; in the LED 1 state the stick does not respond, and pressing Home moves its X part of the way. The fault is the stick's X potentiometer, which needs replacing for the right stick to work; no spare has been found. Its controls and their faults are in its two profiles, one per identity of the receiver: `fixtures/ShanWan-PC PS3 Android.qxi` and `fixtures/ShanWan-XBOX 360 For Windows.qxi`. |
 | Its receiver | The USB device; it stays on the bus with the pad off, reporting everything neutral. Plugged in, it is always `PC/PS3/Android`, `2563:0575`, plain HID. Holding Home six seconds re-enumerates it as `XBOX 360 For Windows`, `045e:028e`, and holding it again switches it back; it also comes back as `PC/PS3/Android` when it loses power. Range not measured; the link drops briefly even at a desk. |
 | Its LEDs | All four blinking: no link. LED 1, after power-on: sticks report full scale only and the right thumb stick is likely dead. LED 1+2, after a short press of Home, which switches between the two: the thumb sticks are analog and the 4-way stick becomes the hat switch, which QLC+ does not see. |
 | On macOS | The Games app opens on Home unless a program holds the pad open exclusively. Switching modes while a program has it open has panicked the kernel once (macOS 26.6.2); a dozen switches with the thumb holding it, on 2026-12-22, did not. |
 | Borrowable gamepad | Not owned: one can be borrowed. Suza International 50G-RFXPG, wireless, with a USB receiver that has the ShanWan's first identity's ids and is told apart by its product string; the thumb reads either pad. Its sticks rest centred and reach full travel; no chattering buttons seen (2026-12-27). Its controls are in its profile, `fixtures/Suza International-50G-RFXPG.qxi`. |
+
+## Tools
+
+| Tool | Details |
+|---|---|
+| Multimeter | Fluke 177, a true-RMS digital multimeter. |
 
 ## Components
 

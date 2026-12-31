@@ -143,12 +143,16 @@ struct Source {
 /// `SACN_PRIORITY` rather than a row that could be outranked by CID.
 struct SourceTable {
     sources: [Option<Source>; cfg::SACN_MAX_SOURCES],
+    /// Whether a new source has been dropped since the table last had room, so a full table
+    /// is logged once as it starts refusing rather than at every packet.
+    refusing: bool,
 }
 
 impl SourceTable {
     fn new() -> Self {
         Self {
             sources: [None; cfg::SACN_MAX_SOURCES],
+            refusing: false,
         }
     }
 
@@ -190,7 +194,15 @@ impl SourceTable {
         }
         if let Some(free) = self.sources.iter_mut().find(|entry| entry.is_none()) {
             *free = Some(fresh);
+            self.refusing = false;
             eprintln!("sacn: source added: {ip} priority {priority}");
+        } else if !self.refusing {
+            self.refusing = true;
+            eprintln!(
+                "sacn: source refused: {ip} priority {priority}, the table already holds {} \
+                 live sources; new ones are refused until one expires",
+                cfg::SACN_MAX_SOURCES
+            );
         }
     }
 

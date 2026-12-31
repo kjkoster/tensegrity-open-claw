@@ -30,16 +30,16 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Backlog(Arc<Mutex<VecDeque<String>>>);
 
 impl Backlog {
-    /// Holds one value, at `address`, received at `at_ms`.
-    pub fn push(&self, address: &str, value: &Value, at_ms: u64) {
-        let Some(line) = line(address, value, at_ms) else {
-            return;
-        };
+    /// Holds one value, at `address`, received at `at_ms`, or says why the address cannot be
+    /// recorded.
+    pub fn push(&self, address: &str, value: &Value, at_ms: u64) -> Result<(), String> {
+        let line = line(address, value, at_ms)?;
         let mut lines = self.0.lock().unwrap();
         lines.push_back(line);
         if lines.len() > BACKLOG_MAX {
             lines.pop_front();
         }
+        Ok(())
     }
 
     fn take(&self) -> VecDeque<String> {
@@ -162,14 +162,19 @@ fn post(path: &str, content_type: &str, body: &str) -> Result<(), Failure> {
     }
 }
 
-/// One value as a line, or None for an address with nothing after its first level's slash.
-fn line(address: &str, value: &Value, at_ms: u64) -> Option<String> {
+/// One value as a line, or why its address cannot be one: it has nothing before its second
+/// slash, or a line break, which line protocol cannot escape in a table or tag name and which
+/// would break the whole batch it is written in.
+fn line(address: &str, value: &Value, at_ms: u64) -> Result<String, String> {
+    if address.contains(['\n', '\r']) {
+        return Err(format!("{address:?} holds a line break, not recorded"));
+    }
     let (table, topic) = match address.trim_start_matches('/').split_once('/') {
         Some((table, topic)) => (table, Some(topic)),
         None => (address.trim_start_matches('/'), None),
     };
     if table.is_empty() {
-        return None;
+        return Err(format!("{address:?} names no table, not recorded"));
     }
     let tag = topic.map_or(String::new(), |topic| format!(",topic={}", key(topic)));
     let field = match value {
@@ -179,7 +184,7 @@ fn line(address: &str, value: &Value, at_ms: u64) -> Option<String> {
         Value::Bool(b) => format!("value={}", u8::from(*b)),
         Value::Text(s) => format!("text=\"{}\"", string(s)),
     };
-    Some(format!("{}{tag} {field} {at_ms}", key(table)))
+    Ok(format!("{}{tag} {field} {at_ms}", key(table)))
 }
 
 /// For a table or tag name, and a tag value: commas, spaces and equals signs are syntax.

@@ -9,6 +9,9 @@ use std::time::Duration;
 pub const BLOCK_FRAMES: usize = 512;
 /// Blocks the capture may get ahead of the pipeline before it drops one.
 pub const QUEUED_BUFFERS: usize = 64;
+/// Samples each of those buffers is allocated to hold, after mixing to mono: more than the
+/// system's buffers bring. A bigger one grows its buffer, once.
+pub const QUEUED_BUFFER_FRAMES: usize = 8192;
 /// Longest wait between reopen attempts.
 pub const DEVICE_RETRY_MAX_S: u64 = 30;
 /// An input that delivers nothing for this long has stalled, and is reopened.
@@ -31,6 +34,10 @@ pub const ONSET_ENV_RELEASE_S: f32 = 0.050;
 pub const FLOOR_WINDOW_S: f32 = 8.0;
 pub const FLOOR_SUBWINDOWS: usize = 16;
 pub const FLOOR_MARGIN: f32 = 1.75;
+/// The most the floor is taken to be, as the broadband envelope, full scale being 1. Above it
+/// is no room's noise but loud music heard from the start, with no quiet in it to learn the
+/// floor from, which against a floor of its own level never reads as music.
+pub const FLOOR_MAX: f32 = 0.02;
 
 // ── AGC ──────────────────────────────────────────────────────────────────────
 pub const AGC_RISE_S: f32 = 1.0;

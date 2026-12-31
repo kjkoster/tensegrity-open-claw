@@ -1020,7 +1020,10 @@ fn resolve_definitions(patch: &mut BTreeMap<u32, Patched>, dir: &Path) {
             })
             .collect();
 
-        let mut fields = pair_fine_channels(&resolved);
+        let mut fields = pair_fine_channels(
+            &resolved,
+            &format!("{}: mode {:?}", definition.path.display(), fixture.mode),
+        );
 
         // Prefer the preset's role as the field name — a channel named "R" carrying
         // IntensityRed still becomes `red`. Channels QLC+ gives no preset (wheels, gobos,
@@ -1082,22 +1085,43 @@ fn resolve_definitions(patch: &mut BTreeMap<u32, Patched>, dir: &Path) {
 /// Which channel comes first in the mode does not matter. Definitions conventionally list a
 /// coarse channel and then its fine one, but nothing enforces that, and a pairing that only
 /// looked forward would fold a channel it had already emitted a field for.
-fn pair_fine_channels(resolved: &[ResolvedChannel]) -> Vec<Field> {
-    // The coarse channel each fine channel extends, if that channel is in this mode too.
-    let extends = |index: usize| -> Option<usize> {
-        let coarse = resolved[index]
-            .preset
-            .as_deref()?
-            .strip_suffix("Fine")
-            .filter(|coarse| !coarse.is_empty())?;
-        resolved
-            .iter()
-            .position(|channel| channel.preset.as_deref() == Some(coarse))
-    };
+///
+/// A mode that repeats a preset, one cell after another in a pixel mode, pairs the first
+/// coarse channel with the first fine one, the second with the second, and so on. With as many
+/// fine channels as coarse ones that is the only reading; with any other count of both, which
+/// fine channel extends which coarse one is a guess, and the build fails naming the preset.
+fn pair_fine_channels(resolved: &[ResolvedChannel], mode: &str) -> Vec<Field> {
+    // Each preset's channels in mode order, and each fine preset's channels by the coarse
+    // preset they extend.
+    let mut coarse_of_preset: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut fine_of_preset: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, channel) in resolved.iter().enumerate() {
+        let Some(preset) = channel.preset.as_deref() else {
+            continue;
+        };
+        match preset.strip_suffix("Fine").filter(|coarse| !coarse.is_empty()) {
+            Some(coarse) => fine_of_preset.entry(coarse).or_default().push(index),
+            None => coarse_of_preset.entry(preset).or_default().push(index),
+        }
+    }
 
-    let fine_of: BTreeMap<usize, usize> = (0..resolved.len())
-        .filter_map(|index| extends(index).map(|coarse| (coarse, index)))
-        .collect();
+    let mut fine_of: BTreeMap<usize, usize> = BTreeMap::new();
+    for (preset, fines) in &fine_of_preset {
+        let coarses = coarse_of_preset.get(preset).map_or(&[][..], Vec::as_slice);
+        if coarses.is_empty() {
+            continue;
+        }
+        if coarses.len() != fines.len() {
+            panic!(
+                "{mode} has {} channels with preset {preset} and {} with {preset}Fine, so \
+                 which fine channel extends which cannot be told. Give each coarse channel \
+                 its fine one, or none.",
+                coarses.len(),
+                fines.len(),
+            );
+        }
+        fine_of.extend(coarses.iter().copied().zip(fines.iter().copied()));
+    }
     let folded: BTreeSet<usize> = fine_of.values().copied().collect();
 
     // Fields land in the order the mode puts the *coarse* channel, which is the order the

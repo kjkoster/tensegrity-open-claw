@@ -113,7 +113,7 @@ pub const RECORDING: [i16; 18] = [
 /// Starts the Focusrite's thread, which sets the routing whenever the Focusrite appears and
 /// whenever it is found changed. Losing the Focusrite costs the ear its loopback and the
 /// speakers their sound, but the program waits for it; a Focusrite that is there but will not
-/// have its routing read or set stops the program.
+/// have its routing read or set is said, and tried again.
 pub fn spawn() {
     thread::Builder::new()
         .name("focusrite".into())
@@ -127,28 +127,22 @@ fn run() -> ! {
     loop {
         match open() {
             Ok(Some(device)) => {
-                // Whether the tables are due: the Focusrite just appeared, or its routing was
-                // just set again.
+                // Whether the tables are due: the Focusrite just appeared. They are due too when
+                // its routing is set again, which `route` sees to.
                 let mut show = false;
                 if !present {
                     eprintln!("focusrite: found");
                     present = true;
                     show = true;
                 }
-                last_complaint = None;
-                // A routing the device will not give or take is a fault that waiting does not
-                // fix: the speakers and the ear depend on it.
-                let differs = routing_differs(&device).unwrap_or_else(|e| panic!("focusrite: {e}"));
-                if let Some(differs) = differs {
-                    eprintln!("focusrite: {differs}; setting the routing");
-                    set(&device).unwrap_or_else(|e| panic!("focusrite: {e}"));
-                    eprintln!("focusrite: routing set");
-                    show = true;
-                }
-                if show {
-                    let text = tables(&device).unwrap_or_else(|e| panic!("focusrite: {e}"));
-                    for line in text.lines() {
-                        eprintln!("focusrite: {line}");
+                // A routing the device will not give or take is said, and tried again at the
+                // next look: a Focusrite just plugged in may not answer yet, or be gone again.
+                match route(&device, show) {
+                    Ok(()) => last_complaint = None,
+                    Err(e) => {
+                        complain(&mut last_complaint, e);
+                        // Found again once it answers, and its tables shown then.
+                        present = false;
                     }
                 }
             }
@@ -162,6 +156,22 @@ fn run() -> ! {
         }
         thread::sleep(LOOK_EVERY);
     }
+}
+
+/// Sets the routing if it differs, and shows the tables if it was set or `show` asks.
+fn route(device: &Device, mut show: bool) -> Result<(), String> {
+    if let Some(differs) = routing_differs(device)? {
+        eprintln!("focusrite: {differs}; setting the routing");
+        set(device)?;
+        eprintln!("focusrite: routing set");
+        show = true;
+    }
+    if show {
+        for line in tables(device)?.lines() {
+            eprintln!("focusrite: {line}");
+        }
+    }
+    Ok(())
 }
 
 /// Says a complaint once, not every time it stands.

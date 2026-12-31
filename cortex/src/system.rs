@@ -86,11 +86,11 @@ pub fn installed_ram_kb() -> u64 {
     (256 * 1024) << ((code >> 20) & 0x7)
 }
 
-/// [`WIFI`]'s MAC address; empty if it cannot be read.
+/// [`WIFI`]'s MAC address; panics if it cannot be read, as the interface is the Pi's own.
 pub fn wifi_mac() -> String {
-    std::fs::read_to_string(format!("/sys/class/net/{WIFI}/address"))
-        .map(|text| text.trim().to_owned())
-        .unwrap_or_default()
+    read(&format!("/sys/class/net/{WIFI}/address"))
+        .trim()
+        .to_owned()
 }
 
 /// [`WIFI`]'s IPv4 address, dotted-quad; empty while it has none.
@@ -125,13 +125,20 @@ pub fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-/// What `program` prints, or nothing if it cannot be run or fails.
+/// What `program` prints. Panics if it cannot be run or fails: it is a tool the deploy
+/// installs, asked about an interface the Pi always has, so waiting would not fix either.
 fn output(program: &str, args: &[&str]) -> String {
-    std::process::Command::new(program)
+    let output = std::process::Command::new(program)
         .args(args)
         .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-        .unwrap_or_default()
+        .unwrap_or_else(|e| panic!("system: cannot run {program}: {e}"));
+    if !output.status.success() {
+        panic!(
+            "system: {program} {} failed, {}: {}",
+            args.join(" "),
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }

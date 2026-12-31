@@ -101,8 +101,10 @@ impl Memory {
                 "{address} is in no fixture file, recorded all the same"
             ));
         }
-        if self.synchronised() {
-            self.backlog.push(address, &value, unix_ms());
+        if self.synchronised()
+            && let Err(why) = self.backlog.push(address, &value, unix_ms())
+        {
+            self.once(why);
         }
     }
 
@@ -208,7 +210,12 @@ fn receive(memory: &Memory) {
                                 }
                             }
                         }
-                        Err(why) => memory.once(format!("a packet from {sender} refused: {why}")),
+                        // By address, not port: a sender on a fresh port each time, as repeated
+                        // `oscsend` runs are, would otherwise be a new line for every packet.
+                        Err(why) => memory.once(format!(
+                            "a packet from {} refused: {why}",
+                            sender.ip()
+                        )),
                     }
                 }
             }

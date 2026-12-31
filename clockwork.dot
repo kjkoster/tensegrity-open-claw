@@ -92,6 +92,19 @@ digraph clockwork {
         </table>>];
     }
 
+    subgraph cluster_cateyes {
+        label=<<b>cateyes</b><br align="left"/>wifi 10.0.10.4 mac 5c:cf:7f:1f:0d:3d chip esp8266<br align="left"/>>;
+        labelloc="b";
+        labeljust="l";
+
+        node [shape=plain];
+
+        cateyes_firmware [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+            <tr><td port="title"><b>firmware</b></td></tr>
+            <tr><td port="sacn">sACN udp wifi:5568</td></tr>
+        </table>>];
+    }
+
     subgraph cluster_riverrain {
         label=<<b>riverrain</b><br align="left"/>en0 dhcp wifi<br align="left"/>utun 10.8.0.4 wireguard<br align="left"/>>;
         labelloc="b";
@@ -137,6 +150,7 @@ digraph clockwork {
     subgraph sacn {
         edge [color="#2ca02c", fontcolor="#2ca02c", penwidth=2.5];
         riverrain_qlc:title  -> chaos_pi_brain:sacn [xlabel="sACN, unicast over WireGuard"];
+        chaos_pi_brain:title -> cateyes_firmware:sacn [xlabel="sACN, unicast"];
     }
 
     subgraph osc {

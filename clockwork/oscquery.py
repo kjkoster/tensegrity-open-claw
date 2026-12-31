@@ -59,7 +59,10 @@ def leaves(path):
     tree = load(path)
     host = tree.get("HOST_INFO", {})
     device = host.get("NAME")
-    for shared in host.get("CLOCKWORK_CHAOS_IMPLEMENTS", []):
+    implements = host.get("CLOCKWORK_CHAOS_IMPLEMENTS", [])
+    if implements and (not isinstance(device, str) or not device):
+        fail(f"{path}: HOST_INFO lists CLOCKWORK_CHAOS_IMPLEMENTS, so it names the device in NAME")
+    for shared in implements:
         shared_path = os.path.join(os.path.dirname(path), f"{shared}.oscquery.json")
         text = json.dumps(load(shared_path)).replace(DEVICE, device)
         merge(path, tree, json.loads(text))
