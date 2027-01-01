@@ -31,7 +31,7 @@ const FRAME_RATE_HZ: u64 = 40;
 fn ear_input() -> ear::Input {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.as_slice() {
-        [] => ear::Input::Named { name: "Scarlett 18i20", channels: 16..18 },
+        [] => ear::Input::Named { name: focusrite::CORE_AUDIO_NAME, channels: 16..18 },
         [only] if only == "--microphone" => ear::Input::Default,
         _ => panic!("cerebellum takes no arguments but --microphone, not {arguments:?}"),
     }

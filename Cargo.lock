@@ -112,6 +112,8 @@ dependencies = [
  "dmx-piggy",
  "ear",
  "nusb",
+ "objc2-core-audio",
+ "objc2-core-foundation",
  "roxmltree",
  "thumb",
 ]

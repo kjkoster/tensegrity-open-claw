@@ -20,14 +20,44 @@
 //! program never stores: it only sets, whenever the Focusrite appears and whenever it is found
 //! changed. Storing is done by hand, once, with `cargo run --example focusrite -- store`.
 //! Requests, units and source numbers as found by trying them on the device.
+//!
+//! The sample rate is Core Audio's to set: it sends the device's clock the rate, and converts
+//! every app's audio to it. Should the two disagree, the Mac's audio plays at the wrong speed
+//! and pitch and the ear hears at the wrong rate. At each look the program reads the clock's
+//! rate over USB and Core Audio's for the device. When they disagree, or agree on another rate
+//! than the wanted one, it says so loudly and has Core Audio change to the other rate and then
+//! to the wanted one, as is done by hand in Audio MIDI Setup: each a real change, which Core
+//! Audio passes on to the clock, where setting the rate Core Audio already takes would not be.
+//! The Mac's audio stops for the second or two that takes. It never sets the clock over USB
+//! itself: behind Core Audio's back, a change of rate leaves the device unconfigured until
+//! it loses power.
 
 use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
 use nusb::{Device, MaybeFuture};
+use objc2_core_audio::{
+    AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
+    AudioObjectPropertySelector, AudioObjectSetPropertyData, kAudioDevicePropertyNominalSampleRate,
+    kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain, kAudioObjectPropertyName,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
+};
+use objc2_core_foundation::{CFRetained, CFString};
+use std::ptr::{NonNull, null};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const VID: u16 = 0x1235;
 const PID: u16 = 0x800c;
+/// What Core Audio's name for the device contains.
+pub const CORE_AUDIO_NAME: &str = "Scarlett 18i20";
+/// The rate the Mac's audio runs at, and the one changed to first to set it, in Hz: both rates
+/// the device describes its stream settings of 20 channels out and 18 in for, which carry the
+/// loopback.
+const WANTED_RATE: u32 = 48_000;
+const OTHER_RATE: u32 = 44_100;
+/// How long a change of rate may take to reach Core Audio and the clock, and how often they
+/// are looked at meanwhile; a change has been seen to take 0.7–0.8 s.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+const SETTLE_POLL: Duration = Duration::from_millis(100);
 const TIMEOUT: Duration = Duration::from_millis(500);
 /// How often the bus is looked at, and the routing read while the Focusrite is there.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
@@ -49,6 +79,11 @@ const STORE_DATA: [u8; 1] = [0xa5];
 const MIXER_INPUT_ROUTER: u8 = 50;
 const MIXER_INPUT_CONTROL: u8 = 0x06;
 const MIXER_INPUTS: u8 = 18;
+
+/// The clock source the streams to and from the Mac run on, as unit, and the control of its
+/// rate.
+const CLOCK_SOURCE: u8 = 43;
+const SAM_FREQ_CONTROL: u8 = 0x01;
 
 /// The sources a router channel can take, by number.
 const fn playback(n: i16) -> i16 {
@@ -111,9 +146,10 @@ pub const RECORDING: [i16; 18] = [
 ];
 
 /// Starts the Focusrite's thread, which sets the routing whenever the Focusrite appears and
-/// whenever it is found changed. Losing the Focusrite costs the ear its loopback and the
-/// speakers their sound, but the program waits for it; a Focusrite that is there but will not
-/// have its routing read or set is said, and tried again.
+/// whenever it is found changed, and sets the rate again, loudly, whenever its clock and Core
+/// Audio are not both at the wanted one. Losing the Focusrite costs the ear its loopback and
+/// the speakers their sound, but the program waits for it; a Focusrite that is there but will
+/// not have its routing read or set is said, and tried again.
 pub fn spawn() {
     thread::Builder::new()
         .name("focusrite".into())
@@ -124,6 +160,8 @@ pub fn spawn() {
 fn run() -> ! {
     let mut present = false;
     let mut last_complaint = None;
+    // Kept apart, so a complaint about the rate does not hide one about the routing.
+    let mut last_rate_complaint = None;
     loop {
         match open() {
             Ok(Some(device)) => {
@@ -131,7 +169,10 @@ fn run() -> ! {
                 // its routing is set again, which `route` sees to.
                 let mut show = false;
                 if !present {
-                    eprintln!("focusrite: found");
+                    match clock_rate(&device) {
+                        Ok(rate) => eprintln!("focusrite: found, its clock at {rate} Hz"),
+                        Err(e) => eprintln!("focusrite: found; {e}"),
+                    }
                     present = true;
                     show = true;
                 }
@@ -145,12 +186,32 @@ fn run() -> ! {
                         present = false;
                     }
                 }
+                // Core Audio may not have the device yet when it has just appeared on the bus;
+                // that is said, and looked at again. A rate set again that is found wrong at a
+                // later look is set again then.
+                match rate_trouble(&device) {
+                    Ok(None) => {
+                        if last_rate_complaint.take().is_some() {
+                            eprintln!("focusrite: its clock and Core Audio agree, at {WANTED_RATE} Hz");
+                        }
+                    }
+                    Ok(Some(trouble)) => {
+                        eprintln!("focusrite: WARNING — {trouble}; setting {OTHER_RATE} Hz, then {WANTED_RATE} Hz");
+                        if let Err(e) = set_rate(&device) {
+                            eprintln!("focusrite: WARNING — cannot set the rate: {e}");
+                        }
+                        last_rate_complaint = None;
+                    }
+                    Err(e) => complain(&mut last_rate_complaint, e),
+                }
             }
             Ok(None) => {
                 if present {
                     eprintln!("focusrite: gone; waiting for it on the USB bus");
                     present = false;
                 }
+                // Said again if it still stands once the Focusrite is back.
+                last_rate_complaint = None;
             }
             Err(e) => complain(&mut last_complaint, e),
         }
@@ -192,6 +253,152 @@ pub fn open() -> Result<Option<Device>, String> {
         .wait()
         .map(Some)
         .map_err(|e| format!("cannot open the Scarlett 18i20: {e}"))
+}
+
+/// The rate the device's clock runs at, in Hz, as the device says.
+fn clock_rate(device: &Device) -> Result<u32, String> {
+    let data = device
+        .control_in(
+            ControlIn {
+                control_type: ControlType::Class,
+                recipient: Recipient::Interface,
+                request: CUR,
+                value: u16::from(SAM_FREQ_CONTROL) << 8,
+                index: u16::from(CLOCK_SOURCE) << 8,
+                length: 4,
+            },
+            TIMEOUT,
+        )
+        .wait()
+        .map_err(|e| format!("cannot read the clock's rate: {e}"))?;
+    match data.as_slice() {
+        &[a, b, c, d] => Ok(u32::from_le_bytes([a, b, c, d])),
+        _ => Err(format!("the clock's rate came as {} byte(s): {data:02x?}", data.len())),
+    }
+}
+
+/// The rate, in Hz, Core Audio takes the device's clock to run at: the one set in Audio MIDI
+/// Setup, which Core Audio converts every app's audio to.
+fn core_audio_rate() -> Result<u32, String> {
+    let rates: Vec<f64> = core_audio_get(core_audio_device()?, kAudioDevicePropertyNominalSampleRate)?;
+    match rates[..] {
+        [rate] if rate == f64::from(rate as u32) => Ok(rate as u32),
+        _ => Err(format!("Core Audio's rate for the device came as {rates:?}")),
+    }
+}
+
+/// What is wrong with the rate, if anything: the clock and Core Audio disagreeing, or agreeing
+/// on another rate than the wanted one.
+fn rate_trouble(device: &Device) -> Result<Option<String>, String> {
+    let clock_rate = clock_rate(device)?;
+    let core_audio = core_audio_rate()?;
+    Ok(if clock_rate != core_audio {
+        Some(format!(
+            "its clock runs at {clock_rate} Hz, but Core Audio takes it to run at {core_audio} Hz, so the Mac's audio \
+             plays at the wrong speed"
+        ))
+    } else if clock_rate != WANTED_RATE {
+        Some(format!("its clock and Core Audio run at {clock_rate} Hz, not {WANTED_RATE} Hz"))
+    } else {
+        None
+    })
+}
+
+/// Has Core Audio change to the other rate and then to the wanted one, each time waiting until
+/// both Core Audio and the clock have it, and says how long each took.
+fn set_rate(device: &Device) -> Result<(), String> {
+    let core_audio = core_audio_device()?;
+    for rate in [OTHER_RATE, WANTED_RATE] {
+        let started = Instant::now();
+        core_audio_set(core_audio, kAudioDevicePropertyNominalSampleRate, f64::from(rate))?;
+        loop {
+            let clock_rate = clock_rate(device);
+            let core_audio_rate = core_audio_rate();
+            if clock_rate.as_ref() == Ok(&rate) && core_audio_rate.as_ref() == Ok(&rate) {
+                eprintln!("focusrite: its clock and Core Audio at {rate} Hz after {} ms", started.elapsed().as_millis());
+                break;
+            }
+            if started.elapsed() > SETTLE_TIMEOUT {
+                return Err(format!(
+                    "{rate} Hz not taken after {SETTLE_TIMEOUT:?}: the clock reads {clock_rate:?}, Core Audio \
+                     {core_audio_rate:?}"
+                ));
+            }
+            thread::sleep(SETTLE_POLL);
+        }
+    }
+    Ok(())
+}
+
+/// Core Audio's device whose name contains the Focusrite's.
+fn core_audio_device() -> Result<AudioObjectID, String> {
+    let devices: Vec<AudioObjectID> =
+        core_audio_get(kAudioObjectSystemObject as AudioObjectID, kAudioHardwarePropertyDevices)?;
+    for device in devices {
+        let names: Vec<*const CFString> = core_audio_get(device, kAudioObjectPropertyName)?;
+        let [name] = names[..] else {
+            return Err(format!("the name of Core Audio's device {device} came as {} values", names.len()));
+        };
+        let Some(name) = NonNull::new(name.cast_mut()) else {
+            return Err(format!("Core Audio's device {device} has no name"));
+        };
+        // The name is Core Audio's copy, released here.
+        let name = unsafe { CFRetained::from_raw(name) }.to_string();
+        if name.contains(CORE_AUDIO_NAME) {
+            return Ok(device);
+        }
+    }
+    Err(format!("Core Audio has no device named like {CORE_AUDIO_NAME:?}"))
+}
+
+fn core_audio_address(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    }
+}
+
+/// A property of a Core Audio object, as the values it holds.
+fn core_audio_get<T: Copy>(object: AudioObjectID, selector: AudioObjectPropertySelector) -> Result<Vec<T>, String> {
+    let address = core_audio_address(selector);
+    let mut size = 0u32;
+    // SAFETY: the address and size outlive the call, which only writes the size.
+    let status =
+        unsafe { AudioObjectGetPropertyDataSize(object, NonNull::from(&address), 0, null(), NonNull::from(&mut size)) };
+    if status != 0 {
+        return Err(format!("cannot size Core Audio property {selector:#x} of object {object}: status {status}"));
+    }
+    let mut values: Vec<T> = Vec::with_capacity(size as usize / size_of::<T>());
+    // SAFETY: the buffer holds `size` bytes, which the call writes at most, saying how many.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            NonNull::from(&address),
+            0,
+            null(),
+            NonNull::from(&mut size),
+            NonNull::new(values.as_mut_ptr()).expect("a vector's pointer is never null").cast(),
+        )
+    };
+    if status != 0 {
+        return Err(format!("cannot read Core Audio property {selector:#x} of object {object}: status {status}"));
+    }
+    // SAFETY: the call wrote `size` bytes of values.
+    unsafe { values.set_len(size as usize / size_of::<T>()) };
+    Ok(values)
+}
+
+fn core_audio_set<T>(object: AudioObjectID, selector: AudioObjectPropertySelector, value: T) -> Result<(), String> {
+    let address = core_audio_address(selector);
+    // SAFETY: the address and value outlive the call, which only reads them.
+    let status = unsafe {
+        AudioObjectSetPropertyData(object, NonNull::from(&address), 0, null(), size_of::<T>() as u32, NonNull::from(&value).cast())
+    };
+    if status != 0 {
+        return Err(format!("cannot set Core Audio property {selector:#x} of object {object}: status {status}"));
+    }
+    Ok(())
 }
 
 /// Every route the device has, as (router, index, source), in the order the tables give.

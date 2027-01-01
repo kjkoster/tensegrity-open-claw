@@ -17,3 +17,6 @@ thumb     = { path = "../thumb" }
 dmx-piggy = { path = "../dmx-piggy" }
 # The USB host stack the widget's transport runs on, on macOS as on Linux.
 nusb      = "0.2.11"
+# Core Audio's own API, for the rate it sets the Focusrite's clock to; the versions cpal uses.
+objc2-core-audio      = { version = "0.3.2", default-features = false, features = ["std", "AudioHardware"] }
+objc2-core-foundation = "0.3.2"
